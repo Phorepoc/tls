@@ -5,6 +5,7 @@
 # package.yml on every push to main. When the commits since the last release ask for one (Conventional Commits: feat =
 # minor, fix/perf = patch, breaking = major; the pdk's tools/ci/next_version.sh), they are released under that version;
 # Catalogue finds them through the index (listings/tls-legacy-arm).
+# Every pushed commit subject must be a Conventional Commit (the version job lints the pushed range, commit_lint.sh).
 name: release
 
 on:
