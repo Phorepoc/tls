@@ -96,7 +96,9 @@ verified. The `docker run` line is at the top of the script.
 `recipes/openssl_options.sh` and the real seed provider, and runs the engine's I/O model (two memory BIOs,
 `SSL_set1_host`, verify result read afterwards). It checks a TLS 1.3 handshake and data both ways, a name mismatch,
 session resumption over TLS 1.3 and 1.2 through a serialised session image, ALPN, and sixteen handshakes in flight over
-one shared trust store. `os/src/tests/hostclient/run_openssl.sh <host> <port> <path>` connects the engine's
+one shared trust store. `os/src/tests/hostlibssl/run.sh` tests `libssl.dll`'s OpenSSL engine the same way, over
+an in-memory pipe: a good chain, an unknown CA, no trust anchors, an expired certificate, the wrong name, anchors added per
+connection, close_notify, a transport that ends or fails. `os/src/tests/hostclient/run_openssl.sh <host> <port> <path>` connects the engine's
 configuration to a real server to grade its ClientHello.
 
 `sslresume` runs on a phone or in a VM image. It makes three https connections to the same server and prints
