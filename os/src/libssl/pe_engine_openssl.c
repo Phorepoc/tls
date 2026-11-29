@@ -27,7 +27,11 @@
 
 #include "pe_engine.h"
 
-extern int phorepoc_openssl_seed_init(void);	/* ../openssl/seed_symbian.cpp: 1 = the seed source is registered */
+/* ../openssl/seed_symbian.cpp: 1 = the seed source is registered (a C name: the ARM build compiles this file as C++) */
+#ifdef __cplusplus
+extern "C"
+#endif
+int phorepoc_openssl_seed_init(void);
 
 #define PE_ERR_SETUP	(-1)	/* a setup step failed without an OpenSSL error queued */
 #define PE_ERR_SERVER	(-2)	/* server mode without a certificate and key */
