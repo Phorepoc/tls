@@ -16,5 +16,5 @@ docker run --rm -v "$ROOT:$ROOT" -v "$PHOREPOC_BUILD:$PHOREPOC_BUILD" -w "$HERE"
 		if [ "$PHOREPOC_ARCH" = x32 ]; then bash recipes/build_mbedtls.sh; fi
 		if [ "${ENGINE:-openssl}" = openssl ]; then
 			bash recipes/fetch_openssl.sh
-			if [ "$PHOREPOC_ARCH" = x32 ]; then bash recipes/build_openssl.sh; else bash recipes/build_openssl.sh --arm; fi
+			case "$PHOREPOC_ARCH" in x32) bash recipes/build_openssl.sh ;; arm64|x64) bash recipes/build_openssl.sh --lp64 ;; *) bash recipes/build_openssl.sh --arm ;; esac
 		fi'

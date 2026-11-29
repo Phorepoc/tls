@@ -37,6 +37,10 @@ LIBSSL_OPENSSL_MMP = os.path.join(OS_ROOT, "src/libssl/libssl_openssl.mmp")
 PH3_RENAME = os.path.join(OPENSSL_INC, "ph3_rename.h")
 
 
+# the x86-family archive directory: x86 (x32) or the 64-bit architecture (recipes/build_openssl.sh --lp64)
+_X86 = {"arm64": "arm64", "x64": "x64"}.get(os.environ.get("PHOREPOC_ARCH", ""), "x86")
+
+
 def _openssl(arch):
     """The overrides that turn an SSL.DLL entry into its OpenSSL-engine build (arch: x86 = x32, arm)."""
     lib = f"thirdparty/{arch}/lib/"
@@ -130,16 +134,16 @@ if ENGINE == "openssl":
     # ssl_ph is an ARM component, but the bulk build of an x32 board compiles it too: it links the x32 archives there
     _a = _openssl("arm")
     COMPONENTS["ssl_ph"].update(mmp=_a["mmp"], incs_first=_a["incs_first"], arm_incs_first=True, flags=[], extra=[],
-                                arm_archives=_a["arm_archives"], x32_archives=_openssl("x86")["x32_archives"],
+                                arm_archives=_a["arm_archives"], x32_archives=_openssl(_X86)["x32_archives"],
                                 defs=["__SOFTFP="])
     if "ssl" in EXTEND:
-        _x = _openssl("x86")
+        _x = _openssl(_X86)
         EXTEND["ssl"].update(x32_mmp=_x["mmp"], incs_first=_x["incs_first"], flags=[], x32_archives=_x["x32_archives"])
     # libssl.dll (the OpenSSL 0.9.8 ABI) over OpenSSL 3 as well: the same front end (ossl_ssl.c), the engine library
     # pe_openssl.lib, and the RENAMED archives (its own exports and its libcrypto.dll imports are OpenSSL's names too)
     for _k in ("libssl_ph", "libssl_mbed"):
         COMPONENTS[_k].update(mmp=LIBSSL_OPENSSL_MMP, flags=[], extra=[], defs=["__SOFTFP=", "PHOREPOC_LIBSSL_TRACE"],
                               arm_archives=["thirdparty/arm/lib/libssl_ph3.a", "thirdparty/arm/lib/libcrypto_ph3.a"],
-                              x32_archives=["thirdparty/x86/lib/libssl_ph3.a", "thirdparty/x86/lib/libcrypto_ph3.a"])
+                              x32_archives=[f"thirdparty/{_X86}/lib/libssl_ph3.a", f"thirdparty/{_X86}/lib/libcrypto_ph3.a"])
 elif ENGINE != "mbedtls":
     raise SystemExit("ENGINE must be openssl (default) or mbedtls, not " + ENGINE)
