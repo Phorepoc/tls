@@ -6,6 +6,7 @@
 # minor, fix/perf = patch, breaking = major; the pdk's tools/ci/next_version.sh), they are released under that version;
 # Catalogue finds them through the index (listings/tls-legacy-arm).
 # Every pushed commit subject must be a Conventional Commit (the version job lints the pushed range, commit_lint.sh).
+# (2026-11-29: a 2026-11-23 docs commit with a non-Conventional subject failed this check; the public hooks now lint subjects before commit.)
 name: release
 
 on:
