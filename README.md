@@ -14,7 +14,8 @@ It replaces two libraries:
 - **`SSL.DLL`** sits behind the system's `SecureSocket`, which the network stack and the browsers use. It's a drop-in
   replacement with the same exports as the original.
 - **`libssl.dll`** offers Open C's OpenSSL 0.9.8 interface, which Qt, Java, Internet Radio and other Open C programs
-  use, with modern TLS behind it (mbedTLS, whichever engine `SSL.DLL` has).
+  use, with modern TLS behind it from the same engine as `SSL.DLL` (OpenSSL 3 on the boards, mbedTLS with
+  `ENGINE=mbedtls`).
 
 This repository does not keep copies of OpenSSL, mbedTLS or the certificate bundle. The recipes download the exact versions in
 `openssl.lock`, `mbedtls.lock` and `cacert.lock` and check their SHA-256.
@@ -106,7 +107,8 @@ configuration to a real server to grade its ClientHello.
 - `os/src/ssl/` is `SSL.DLL`, one file per engine (`tlsconnection_mbed.cpp`, `tlsconnection_openssl.cpp`). The session
   cache, the stand-in certificate and the settings parser are split out so
   they can be tested on a computer.
-- `os/src/libssl/` is `libssl.dll`.
+- `os/src/libssl/` is `libssl.dll`: the OpenSSL 0.9.8 interface (`ossl_ssl.c`) over one engine (`pe_engine.c` for
+  mbedTLS, `pe_engine_openssl.c` for OpenSSL 3).
 - `os/src/mbedtls/` has the Phorepoc mbedTLS configuration and its source of randomness on Phorepoc OS.
 - `os/src/tests/` has the tests above, plus `ssltest` for the OpenSSL interface and `sslprobe`, which shows which
   `SSL.DLL` a phone actually loads.
@@ -135,7 +137,10 @@ Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for the licenc
 | the drop-in for older Symbian phones (`ssl_legacy`) | mbedTLS 3.6 | always |
 
 `ENGINE` is read by `registry/components_tls.py` (which component uses which `.mmp`) and `recipes/prepare.sh` (which
-libraries get built). `libssl.dll` is mbedTLS in every build; its exports don't depend on the engine.
+libraries get built). `libssl.dll` follows `ENGINE` too; its exports don't depend on the engine. Its OpenSSL 3 engine
+(`os/src/libssl/pe_engine_openssl.c`, built as `pe_openssl.lib`) links a renamed copy of the OpenSSL 3 archives
+(`recipes/rename_openssl.sh`: every symbol gets the prefix `ph3_`), because `libssl.dll` itself exports the OpenSSL
+0.9.8 names and imports Open C's 0.9.8 `libcrypto.dll`.
 
 ```sh
 bash /tls/recipes/fetch_openssl.sh           # the pinned tarball (openssl.lock, SHA-256 checked)

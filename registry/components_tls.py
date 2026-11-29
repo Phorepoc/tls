@@ -32,6 +32,9 @@ LIBSSL_DEF = "oss.FCL.sf.os.ossrv/ssl/libssl/eabi/libsslu.def"
 ENGINE = os.environ.get("ENGINE", "openssl").lower()
 OPENSSL_INC = os.path.join(BUILD, "thirdparty/include/openssl3")   # one dir for both architectures (both are 32-bit little-endian: the generated headers are the same)
 OPENSSL_MMP = os.path.join(OS_ROOT, "src/ssl/ssl_openssl.mmp")
+LIBSSL_OPENSSL_MMP = os.path.join(OS_ROOT, "src/libssl/libssl_openssl.mmp")
+# libssl.dll's engine sees OpenSSL 3 under its renamed names (recipes/rename_openssl.sh writes the header)
+PH3_RENAME = os.path.join(OPENSSL_INC, "ph3_rename.h")
 
 
 def _openssl(arch):
@@ -85,6 +88,10 @@ COMPONENTS = {
                         flags=MBEDTLS_INC,
                         defs=["__SOFTFP=", "PHOREPOC_LIBSSL_TRACE"],
                         x32_archives=["thirdparty/x86/lib/libmbedtls.a"]),
+    # libssl.dll's OpenSSL 3 engine (pe_engine_openssl.c + the seed source) as a static library: the OpenSSL 3 headers
+    # first, every OpenSSL 3 name renamed to ph3_<name> (ph3_rename.h), so it binds to libssl_ph3.a / libcrypto_ph3.a
+    "pe_openssl": dict(mmp=os.path.join(OS_ROOT, "src/libssl/pe_openssl.mmp"), incs_first=[OPENSSL_INC],
+                       arm_incs_first=True, flags=["-include", PH3_RENAME], defs=["__SOFTFP="]),
     # the OpenSSL 0.9.8 API smoke test over libssl_mbed (TCP + TLS to example.com:443, "[ssltest]" lines)
     "ssltest": dict(mmp=os.path.join(OS_ROOT, "src/tests/ssltest/ssltest.mmp"), defs=["__SOFTFP="]),
     # which SSL.DLL a stock phone's loader picks (writes C:\data\sslprobe.txt)
@@ -115,7 +122,8 @@ EXTEND = {} if os.environ.get("SSL_2010") else {
 #   mbedtls                mbedTLS 3.6, as before
 # `ssl_legacy` -- the SIS drop-in for Symbian OS 9.x phones -- is mbedTLS whatever ENGINE says: it is small (~265 KB
 # against ~2.1 MB), and it is what the phones were tested with. The libssl.dll front ends (libssl_ph, libssl_mbed: the
-# OpenSSL 0.9.8 ABI) stay on mbedTLS too; their exports are the same either way (the .def files are not touched).
+# OpenSSL 0.9.8 ABI) follow ENGINE (OpenSSL 3 through pe_openssl.lib and the renamed archives); their exports are the
+# same either way (the .def files are not touched).
 # The ARM entries link the ARM archives, core's `ssl` the x32 ones (the OpenSSL 3 headers precede Open C's own
 # <openssl/...>, the 0.9.8 API, through incs_first).
 if ENGINE == "openssl":
@@ -127,5 +135,11 @@ if ENGINE == "openssl":
     if "ssl" in EXTEND:
         _x = _openssl("x86")
         EXTEND["ssl"].update(x32_mmp=_x["mmp"], incs_first=_x["incs_first"], flags=[], x32_archives=_x["x32_archives"])
+    # libssl.dll (the OpenSSL 0.9.8 ABI) over OpenSSL 3 as well: the same front end (ossl_ssl.c), the engine library
+    # pe_openssl.lib, and the RENAMED archives (its own exports and its libcrypto.dll imports are OpenSSL's names too)
+    for _k in ("libssl_ph", "libssl_mbed"):
+        COMPONENTS[_k].update(mmp=LIBSSL_OPENSSL_MMP, flags=[], extra=[], defs=["__SOFTFP=", "PHOREPOC_LIBSSL_TRACE"],
+                              arm_archives=["thirdparty/arm/lib/libssl_ph3.a", "thirdparty/arm/lib/libcrypto_ph3.a"],
+                              x32_archives=["thirdparty/x86/lib/libssl_ph3.a", "thirdparty/x86/lib/libcrypto_ph3.a"])
 elif ENGINE != "mbedtls":
     raise SystemExit("ENGINE must be openssl (default) or mbedtls, not " + ENGINE)

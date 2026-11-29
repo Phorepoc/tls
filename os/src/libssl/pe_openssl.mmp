@@ -1,0 +1,21 @@
+// Copyright The Phorepoc Authors
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
+
+// pe_openssl.mmp -- the OpenSSL 3 engine of libssl.dll as a static library: pe_engine_openssl.c and OpenSSL's seed
+// source on the kernel RNG. Its own component because these two files see the OpenSSL 3 headers, while libssl.dll's
+// 0.9.8 front end (ossl_ssl.c) sees Open C's 0.9.8 headers of the same names; the registry entry puts the OpenSSL 3
+// include directory first and force-includes ph3_rename.h (recipes/rename_openssl.sh), so every OpenSSL 3 name here
+// is ph3_<name> and binds to the renamed archives libssl_openssl.mmp links.
+#include <platform_paths.hrh>
+
+TARGET			pe_openssl.lib
+TARGETTYPE		lib
+
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+OS_LAYER_LIBC_SYSTEMINCLUDE
+USERINCLUDE		.
+
+SOURCEPATH		.
+SOURCE			pe_engine_openssl.c
+SOURCEPATH		../openssl
+SOURCE			seed_symbian.cpp

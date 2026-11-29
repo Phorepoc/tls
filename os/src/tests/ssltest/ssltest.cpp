@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
 
 // ssltest.cpp -- drives Open C's OpenSSL 0.9.8 API the way its real users do (javassl: a socket fd;
-// Qt: SSL_CTX_new(SSLv23_client_method()) + SNI + SSL_get_peer_certificate), against the mbedTLS libssl.dll drop-in
-// (shim/phorepoc/libssl_mbed). Not Symbian source.
+// Qt: SSL_CTX_new(SSLv23_client_method()) + SNI + SSL_get_peer_certificate), against the libssl.dll drop-in
+// (libssl_mbed.mmp, or libssl_openssl.mmp over OpenSSL 3). Not Symbian source.
 //
 // Command line: [host [port]] (default example.com 443). Every line on the debug port starts "[ssltest]":
 //   TCP connect (Open C getaddrinfo/socket/connect; DNS retried while the network comes up) ->

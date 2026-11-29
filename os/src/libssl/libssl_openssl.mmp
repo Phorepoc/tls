@@ -1,0 +1,39 @@
+// Copyright The Phorepoc Authors
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
+
+// libssl_openssl.mmp -- the OpenSSL-engine variant of libssl_mbed.mmp: the same libssl.dll (Open C's OpenSSL 0.9.8g
+// ABI; name, UIDs, capabilities and the frozen eabi/libsslu.def exports unchanged), with TLS 1.2/1.3 from OpenSSL 3.5
+// instead of mbedTLS. The 0.9.8 front end (ossl_ssl.c) is the same file; the engine is the static library
+// pe_openssl.lib (pe_openssl.mmp), and OpenSSL 3 is the RENAMED pair of prebuilt archives (libssl_ph3.a,
+// libcrypto_ph3.a: recipes/rename_openssl.sh), linked through the registry's `x32_archives` / `arm_archives`: this
+// DLL's own exports and its libcrypto.dll imports are the 0.9.8 names OpenSSL 3 also defines. Select it with
+// ENGINE=openssl (the default; registry/components_tls.py).
+#include <platform_paths.hrh>
+
+TARGET			libssl.dll
+TARGETTYPE		dll
+UID				0x1000008d 0x10281F34
+CAPABILITY		All -Tcb
+VENDORID		0x101FB657
+// the same version as libssl_mbed.mmp (above the release's 0.10 and later platforms' 0.20, same major)
+VERSION			0.30
+// OpenSSL keeps writable statics (error strings, the method tables' lazy state, the default library context)
+EPOCALLOWDLLDATA
+
+MACRO			SYMBIAN
+MACRO			OPENSSL_THREADS
+MACRO			_REENTRANT
+
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+OS_LAYER_LIBC_SYSTEMINCLUDE
+USERINCLUDE		.
+
+SOURCEPATH		.
+SOURCE			ossl_ssl.c
+SOURCE			ossl_stubs.c
+SOURCE			ossl_trace.cpp
+
+STATICLIBRARY	pe_openssl.lib
+LIBRARY			euser.lib efsrv.lib libc.lib libcrypto.lib
+UNPAGED
+SMPSAFE

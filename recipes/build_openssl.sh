@@ -56,6 +56,8 @@ make -k -j "$JOBS" build_libs AR="$AR" ARFLAGS=r RANLIB=true > "$B/make.log" 2>&
 rc=$?
 if [ $rc -ne 0 ]; then grep -E "error" "$B/make.log" | sort | uniq -c | sort -rn | head -25; tail -3 "$B/make.log"; exit 1; fi
 cp libcrypto.a libssl.a "$OUT/lib/"
+# libssl.dll's engine links a renamed copy (its own exports are the 0.9.8 names of the same functions)
+bash "$TLS/recipes/rename_openssl.sh" "$OUT/lib" "$INC3" "${AR%ar}" || exit 1
 rm -rf "$INC3/openssl"; mkdir -p "$INC3/openssl"
 cp "$SRC"/include/openssl/*.h include/openssl/*.h "$INC3/openssl/"
 echo "libcrypto/libssl: $OUT/lib ($(du -k "$OUT/lib/libcrypto.a" | cut -f1) KB + $(du -k "$OUT/lib/libssl.a" | cut -f1) KB)"
