@@ -36,6 +36,7 @@
 #include <openssl/bio.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/rsa.h>	/* i2d_RSAPrivateKey: Open C's x509.h includes it only without OPENSSL_NO_DEPRECATED, which its opensslconf.h defines */
 
 #include "pe_engine.h"
 
