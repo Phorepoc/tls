@@ -30,7 +30,10 @@ LIBSSL_DEF = "oss.FCL.sf.os.ossrv/ssl/libssl/eabi/libsslu.def"
 # build_openssl.sh [--arm]; static libssl.a + libcrypto.a, no mbedTLS in the DLL); see "the engine switch" at the end.
 # The OpenSSL 3 headers precede Open C's own <openssl/...> (the 0.9.8 API) through `incs_first`.
 ENGINE = os.environ.get("ENGINE", "openssl").lower()
-OPENSSL_INC = os.path.join(BUILD, "thirdparty/include/openssl3")   # one dir for both architectures (both are 32-bit little-endian: the generated headers are the same)
+# one dir for the 32-bit architectures (x32 and ARM are both 32-bit little-endian: the generated headers are the same);
+# a 64-bit architecture has its own (its generated configuration differs), so a 32- and a 64-bit build share a tree
+OPENSSL_INC = os.path.join(BUILD, "thirdparty/include/openssl3" + ("-" + os.environ["PHOREPOC_ARCH"]
+                           if os.environ.get("PHOREPOC_ARCH") in ("arm64", "x64") else ""))
 OPENSSL_MMP = os.path.join(OS_ROOT, "src/ssl/ssl_openssl.mmp")
 LIBSSL_OPENSSL_MMP = os.path.join(OS_ROOT, "src/libssl/libssl_openssl.mmp")
 # libssl.dll's engine sees OpenSSL 3 under its renamed names (recipes/rename_openssl.sh writes the header)

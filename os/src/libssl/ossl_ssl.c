@@ -51,10 +51,19 @@ extern void ossl_trace(const char *fmt, ...);
 #endif
 
 /* the layout callers read: a build-time check */
+#if defined(__SYMBIAN_LP64__)
+/* a 64-bit app compiled against the 2010 0.9.8 headers: 8-byte pointers and unsigned long (SSL_CTX: method, cipher_list,
+   cipher_list_by_id, cert_store; SSL_CIPHER: valid, name, id, algorithms, algo_strength, algorithm2, strength_bits) */
+typedef char assert_cert_store_at_0x18[(offsetof(SSL_CTX, cert_store) == 0x18) ? 1 : -1];
+typedef char assert_cipher_valid_at_0[(offsetof(SSL_CIPHER, valid) == 0) ? 1 : -1];
+typedef char assert_cipher_name_at_8[(offsetof(SSL_CIPHER, name) == 8) ? 1 : -1];
+typedef char assert_cipher_bits_at_48[(offsetof(SSL_CIPHER, strength_bits) == 48 && offsetof(SSL_CIPHER, alg_bits) == 52) ? 1 : -1];
+#else
 typedef char assert_cert_store_at_0x0c[(offsetof(SSL_CTX, cert_store) == 0x0C) ? 1 : -1];
 typedef char assert_cipher_valid_at_0[(offsetof(SSL_CIPHER, valid) == 0) ? 1 : -1];
 typedef char assert_cipher_name_at_4[(offsetof(SSL_CIPHER, name) == 4) ? 1 : -1];
 typedef char assert_cipher_bits_at_24[(offsetof(SSL_CIPHER, strength_bits) == 24 && offsetof(SSL_CIPHER, alg_bits) == 28) ? 1 : -1];
+#endif
 
 /* ------------------------------------------------------------------------------------------------------------ */
 /* our objects: the 0.9.8 struct first, our state after it                                                        */

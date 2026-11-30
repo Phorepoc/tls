@@ -11,7 +11,7 @@
 #   --arm:          arm-none-eabi-gcc   -> $PHOREPOC_BUILD/thirdparty/arm/lib/{libcrypto,libssl}.a
 #   --lp64:         the 64-bit compiler of $PHOREPOC_ARCH (arm64, x64), target linux-generic64
 #                                       -> $PHOREPOC_BUILD/thirdparty/$PHOREPOC_ARCH/lib/{libcrypto,libssl}.a
-# and the public headers (with the generated ones) in $PHOREPOC_BUILD/thirdparty/include/openssl3/openssl/ (one place for both architectures,
+# and the public headers (with the generated ones) in $PHOREPOC_BUILD/thirdparty/include/openssl3/openssl/ (one place for both 32-bit architectures; a 64-bit one: openssl3-<arch>/,
 # a separate directory: Open C's own stdapis/openssl headers are the 0.9.8 API and must not be picked up))
 # Entropy is not from the OS: the engine registers a seed source on the kernel RNG (os/src/openssl/seed_symbian.cpp).
 # JOBS=n sets the parallelism (default: all cores).
@@ -31,9 +31,10 @@ elif [ -n "$LP64" ]; then
     ARCH=$PHOREPOC_ARCH
     case "$ARCH" in arm64|x64) ;; *) echo "--lp64: PHOREPOC_ARCH must be arm64 or x64, not $ARCH"; exit 1 ;; esac
     # the compiler the pdk's 64-bit build uses for this architecture (emitter/build_mmp_x32.py)
-    CC=$(cd "$PHOREPOC_PDK/tools/emitter" && python3 -c 'import build_mmp_x32 as B; print(B.CC)') || exit 1
+    CC=$(cd "$PHOREPOC_PDK/tools/emitter" && python3 -c 'import sys; sys.argv[1:] = ["--arch", sys.argv[1]]
+import build_mmp_x32 as B; print(B.CC)' "$ARCH") || exit 1
     AR=${CC%gcc}ar
-    mapfile -t XFLAGS < <(python3 "$PHOREPOC_PDK/tools/openc_cflags.py" --std=gnu11)
+    mapfile -t XFLAGS < <(python3 "$PHOREPOC_PDK/tools/openc_cflags.py" --arch "$ARCH" --std=gnu11)
 else
     CC=gcc; AR=ar; ARCH=x86
     mapfile -t XFLAGS < <(python3 "$PHOREPOC_PDK/tools/openc_cflags.py" --std=gnu11)
@@ -47,7 +48,7 @@ XF+=(-Wno-attributes -fmax-errors=5 -DOPENSSL_NO_SECURE_MEMORY -DNO_SYSLOG -D__S
 
 OUT=$PHOREPOC_BUILD/thirdparty/$ARCH
 B=$TLS_BUILD/openssl-$ARCH
-rm -rf "$B"; mkdir -p "$B" "$OUT/lib"; INC3=$PHOREPOC_BUILD/thirdparty/include/openssl3; mkdir -p "$INC3"
+rm -rf "$B"; mkdir -p "$B" "$OUT/lib"; INC3=$PHOREPOC_BUILD/thirdparty/include/openssl3${LP64:+-$ARCH}; mkdir -p "$INC3"
 printf '%s\n' "${XF[@]}" > "$B/.flags"
 # the compiler wrapper: the flags file holds one flag per line (some contain spaces: -Dwchar_t=unsigned short)
 cat > "$B/cc.sh" <<WRAP
