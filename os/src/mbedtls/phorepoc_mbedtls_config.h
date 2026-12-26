@@ -14,6 +14,7 @@
 
 /* --- platform: the Open C libc, our entropy source --- */
 #define MBEDTLS_PLATFORM_C
+#define MBEDTLS_PLATFORM_MEMORY              /* mbedtls_platform_set_calloc_free: ssl.dll allocates on a heap of the process; calloc / free otherwise */
 #define MBEDTLS_HAVE_TIME
 #define MBEDTLS_HAVE_TIME_DATE               /* certificate validity (gmtime_r) */
 #define MBEDTLS_FS_IO                        /* the CA bundle file */

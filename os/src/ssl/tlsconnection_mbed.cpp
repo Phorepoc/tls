@@ -36,6 +36,7 @@
 #include <genericsecuresocket.h>
 #include <secdlg.h>
 
+#include "mbedtls/platform.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/ctr_drbg.h"
@@ -205,16 +206,62 @@ static void ReadSettings(phtls_conf& aConf)
 static RHeap* gSharedHeap;
 static TInt gSharedHeapLock;
 
+// The DLL stays in the process. The secure socket layer opens it once per thread and closes it with the thread's last
+// connection (CSecureSocketLibraryLoader::Unload); with no other user left it was unloaded, and everything said here to
+// live as long as the process was forgotten: each new thread left one more heap behind (Catalogue: one per download, until
+// the address space ran out) and parsed the trust anchors again. A handle owned by the process keeps it.
+_LIT(KOwnName, "SSL.DLL");
+
+static void KeepLoaded()
+	{
+	RLibrary self;
+	if (self.Load(KOwnName) != KErrNone)
+		return;
+	RLibrary kept = self;
+	kept.Duplicate(RThread(), EOwnerProcess);		// (never closed)
+	self.Close();
+	}
+
+// Everything mbedTLS allocates comes from the shared heap, whatever heap the calling thread has. Its PSA key table grows
+// during a handshake (MBEDTLS_PSA_KEY_STORE_DYNAMIC): on the heap of the thread that happened to run it, the table was gone
+// with that thread, and the next resumed session failed with MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED or faulted. (As long as
+// the DLL was unloaded with each thread's last connection, the table was forgotten in time.)
+static void* SharedCalloc(size_t aCount, size_t aSize)
+	{
+	if (aSize && aCount > KMaxTInt / aSize)
+		return NULL;
+	return gSharedHeap->AllocZ((TInt)(aCount * aSize));
+	}
+
+static void SharedFree(void* aCell)
+	{
+	if (aCell)
+		gSharedHeap->Free(aCell);
+	}
+
+// False: no memory for the heap. The shared structures must not be made then: a thread's own heap is lost with the thread.
+static TBool SharedReady()
+	{
+	SpinLock(gSharedHeapLock);
+	if (!gSharedHeap)
+		{
+		gSharedHeap = UserHeap::ChunkHeap(NULL, 0x8000, 0x800000, 0x4000);
+		if (gSharedHeap)
+			{
+			mbedtls_platform_set_calloc_free(SharedCalloc, SharedFree);
+			KeepLoaded();
+			}
+		}
+	SpinUnlock(gSharedHeapLock);
+	return gSharedHeap != NULL;
+	}
+
 class TSharedHeap
 	{
 public:
 	TSharedHeap()
 		{
-		SpinLock(gSharedHeapLock);
-		if (!gSharedHeap)
-			gSharedHeap = UserHeap::ChunkHeap(NULL, 0x8000, 0x800000, 0x4000);	// (NULL on failure: the thread's own heap then)
-		SpinUnlock(gSharedHeapLock);
-		iOld = gSharedHeap ? User::SwitchHeap(gSharedHeap) : NULL;
+		iOld = SharedReady() ? User::SwitchHeap(gSharedHeap) : NULL;
 		}
 	~TSharedHeap()
 		{
@@ -697,6 +744,8 @@ void CTlsConnection::ConstructL()
 	iRecvBuf.CreateL(KRecvScratch);
 	iSender = new(ELeave) CTlsIo(*this, ETrue);
 	iReceiver = new(ELeave) CTlsIo(*this, EFalse);
+	if (!SharedReady())
+		User::Leave(KErrNoMemory);
 
 #if defined(MBEDTLS_USE_PSA_CRYPTO)
 	// TLS 1.3 runs on PSA crypto: its global state is set up once per process (repeat calls return at once)
