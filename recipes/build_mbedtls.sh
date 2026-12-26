@@ -11,8 +11,8 @@
 #   --arm:          arm-none-eabi-gcc / -ar           -> $PHOREPOC_BUILD/thirdparty/arm/lib/libmbedtls.a
 #   --arch arm64:   aarch64-linux-gnu-gcc / -ar (LP64) -> $PHOREPOC_BUILD/thirdparty/arm64/lib/libmbedtls.a
 #   --arch x64:     gcc / ar (LP64)                   -> $PHOREPOC_BUILD/thirdparty/x64/lib/libmbedtls.a
-# (the ssl_ph / ssl_legacy / libssl_ph registry entries compile the library sources straight into the DLL on ARM;
-# the archive is for ports that link mbedTLS statically, e.g. curl)
+# For programs for older Symbian phones that link mbedTLS statically (the NetSurf engine's package for them). ssl_legacy
+# compiles the library sources straight into its DLL; the images of Phorepoc OS use OpenSSL (build_openssl.sh).
 # JOBS=n sets the parallelism (default: all cores).
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 set +e

@@ -1,12 +1,12 @@
 // Copyright The Phorepoc Authors
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
 
-// ssl_mbed.mmp -- the modern-TLS SSL.DLL drop-in (tlsconnection_mbed.cpp) in place of the
+// ssl_mbed.mmp -- the modern-TLS SSL.DLL drop-in for older Symbian phones (tlsconnection_mbed.cpp) in place of the
 // 2010 networksecurity/tls/group/SSL.MMP. Same name, UIDs, capabilities and frozen exports (the registry points
 // this build at the real eabi/sslU.def): securesocket.dll loads it unchanged.
-// mbedTLS 3.6 is the PREBUILT x32 archive recipes/build_mbedtls.sh builds (one TLS
-// engine, one configuration: phorepoc_mbedtls_config.h), linked through the registry's `x32_archives`; it runs on
-// Open C's libc (calloc/free, time/gmtime_r for certificate validity).
+// Only the package for those phones is built from it (the registry's ssl_legacy); the images of the boards use
+// ssl_openssl.mmp. mbedTLS 3.6 is compiled into the DLL (the registry's `extra`, phorepoc_mbedtls_config.h); it runs
+// on Open C's libc (calloc/free, time/gmtime_r for certificate validity).
 #include <platform_paths.hrh>
 
 TARGET			ssl.dll

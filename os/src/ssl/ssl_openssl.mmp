@@ -1,12 +1,10 @@
 // Copyright The Phorepoc Authors
 // SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
 
-// ssl_openssl.mmp -- the OpenSSL-engine variant of ssl_mbed.mmp: the same SSL.DLL drop-in (name, UIDs, capabilities,
-// frozen exports of the 2010 sslU.def), with tlsconnection_openssl.cpp over OpenSSL 3.5 instead of
-// tlsconnection_mbed.cpp over mbedTLS. libssl.a + libcrypto.a are the PREBUILT archives recipes/build_openssl.sh
-// builds (x32; the ARM entries compile nothing of OpenSSL into the DLL, they link the ARM archives), linked through
-// the registry's `x32_archives` / `arm_archives`. It runs on Open C's libc (malloc/free, time for certificate
-// validity). Select it with ENGINE=openssl (registry/components_tls.py).
+// ssl_openssl.mmp -- SSL.DLL of the images: the name, UIDs, capabilities and frozen exports of the 2010 sslU.def, with
+// TLS 1.2/1.3 from OpenSSL 3.5 (tlsconnection_openssl.cpp). libssl.a + libcrypto.a are the archives
+// recipes/build_openssl.sh builds, linked through the registry's `x32_archives` / `arm_archives`. It runs on Open C's
+// libc (malloc/free, time for certificate validity).
 #include <platform_paths.hrh>
 
 TARGET			ssl.dll
@@ -14,7 +12,7 @@ TARGETTYPE		dll
 UID				0x1000183d 0x10001842
 CAPABILITY		ALL -Tcb
 VENDORID		0x70000001
-// above the ROM's 10.0 (see ssl_mbed.mmp)
+// above the 10.0 of the release: securesocket loads "SSL.DLL" without a version and gets the highest one
 VERSION			11.0
 // OpenSSL keeps writable statics (error strings, the method tables' lazy state, the default library context)
 EPOCALLOWDLLDATA
@@ -29,9 +27,9 @@ USERINCLUDE		../openssl
 
 SOURCEPATH		.
 SOURCE			tlsconnection_openssl.cpp
-// portable parts shared with the mbedTLS engine, host-tested (os/src/tests/hosttls): the session cache container
-// (without its mbedTLS side) and the runtime switches (ssl.ini). Not tls_stubcert.cpp: it reads the certificate with
-// mbedTLS (the display copy for the platform's older X.509 parser is not ported to this engine yet).
+// portable parts shared with the package for older phones, host-tested (os/src/tests/hosttls): the session cache
+// container (without its mbedTLS side) and the runtime switches (ssl.ini). No stand-in certificate (tls_stubcert.cpp):
+// the images' own X.509 parser reads today's certificates
 SOURCE			tls_sesscache.cpp
 SOURCE			tls_conf.cpp
 // OpenSSL's seed source (euser Math::Random)

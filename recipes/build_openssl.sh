@@ -6,7 +6,7 @@
 #
 # Runs inside the toolchain container. OpenSSL's own Configure/make drive the build (out of tree, target
 # linux-generic32, no assembler, no threads, no sockets, no engines/legacy/dso/apps/tests); the compiler is a
-# wrapper that adds the Open C client line from the pdk (tools/openc_cflags.py), the same one build_mbedtls.sh uses.
+# wrapper that adds the Open C client line from the pdk (tools/openc_cflags.py).
 #   x32 (default):  gcc / ar            -> $PHOREPOC_BUILD/thirdparty/x86/lib/{libcrypto,libssl}.a
 #   --arm:          arm-none-eabi-gcc   -> $PHOREPOC_BUILD/thirdparty/arm/lib/{libcrypto,libssl}.a
 #   --lp64:         the 64-bit compiler of $PHOREPOC_ARCH (arm64, x64), target linux-generic64
@@ -44,7 +44,7 @@ XF=()
 for f in "${XFLAGS[@]}"; do [ "$f" = "-w" ] || XF+=("$f"); done
 # (OpenSSL's own include/ first: the Open C line carries stdapis/openssl, the 0.9.8 headers of the same names)
 XF+=(-Wno-attributes -fmax-errors=5 -DOPENSSL_NO_SECURE_MEMORY -DNO_SYSLOG -D__STDC_NO_ATOMICS__ -U__linux -U__linux__ -Ulinux -include sys/select.h)
-[ -z "$ARM" ] && [ "$ARCH" != arm64 ] && XF+=(-fno-tree-switch-conversion)       # as build_mbedtls.sh: no negative-offset switch tables
+[ -z "$ARM" ] && [ "$ARCH" != arm64 ] && XF+=(-fno-tree-switch-conversion)       # no switch lookup tables: GCC addresses one as `table - first case`, on x32 below 0
 
 OUT=$PHOREPOC_BUILD/thirdparty/$ARCH
 B=$TLS_BUILD/openssl-$ARCH

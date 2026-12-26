@@ -5,7 +5,7 @@
 // libssl.a + libcrypto.a, recipes/build_openssl.sh) as the TLS engine instead of mbedTLS. Everything above the engine
 // (the two transport AOs, the three client ops, the dialog, the MSecureSocket surface) is the mbedTLS file's; the
 // engine calls are SSL_* over a pair of memory BIOs (ciphertext in, ciphertext out; OpenSSL never touches the socket).
-// Build it with ssl_openssl.mmp (ENGINE=openssl, registry/components_tls.py). Notes against the mbedTLS engine:
+// It is built by ssl_openssl.mmp. Notes against the mbedTLS engine:
 //  - a failed certificate chain does not fail the handshake (SSL_VERIFY_NONE records SSL_get_verify_result), so the
 //    attended/unattended handling after the handshake is unchanged; the codes are X509_V_ERR_* instead of mbedTLS flags;
 //  - entropy: the kernel RNG through a seed callback (seed_symbian.c: a seed-source provider);
@@ -34,7 +34,7 @@
 //  - Close() closes the transport, as CTlsConnection::Close does;
 //  - a certificate that fails verification: attended dialog mode asks the user through the S60 security dialog
 //    (MSecurityDialog::ServerAuthenticationFailure), as the 2010 TLS provider does; unattended mode refuses it.
-// Trust anchors: z:\resource\ssl\ca-bundle.crt (the Mozilla roots, ROM data) -- the CACerts.dat bridge is P2.
+// Trust anchors: \resource\ssl\ca-bundle.crt (the Mozilla roots, ROM data) with the user's changes (trust_symbian.h).
 #include <e32base.h>
 #include <e32debug.h>
 #include <f32file.h>

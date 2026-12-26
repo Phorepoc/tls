@@ -1,27 +1,27 @@
 /* Copyright The Phorepoc Authors
  * SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0 */
 
-/* ossl_ssl.c -- a drop-in libssl.dll for Open C's OpenSSL 0.9.8g ABI, with TLS 1.2/1.3 from mbedTLS 3.6.
+/* ossl_ssl.c -- a drop-in libssl.dll for Open C's OpenSSL 0.9.8g ABI, with TLS 1.2/1.3 from OpenSSL 3.5 (pe_engine.h).
  *
  * Contract: the 215 frozen ordinals of the 2010 libsslu.def; the public
  * 0.9.8 structs keep their layout (the 2010 headers, <openssl/ssl.h>); libcrypto.dll stays the stock 0.9.8g, and this
  * library hands out and takes REAL 0.9.8 objects from it:
  *   - SSL_CTX->cert_store (+0x0C) is a real X509_STORE (X509_STORE_new): Qt adds its CA certificates to it and sets
- *     its verify_cb. Its X509 objects become mbedTLS trust anchors (i2d_X509 -> DER) at each handshake.
+ *     its verify_cb. Its X509 objects become trust anchors of the engine (i2d_X509 -> DER) at each handshake.
  *   - SSL_CIPHER: a static table in the 0.9.8 layout (valid at +0, name at +4, strength_bits/alg_bits at +24/+28,
  *     which Qt reads), SSL_CIPHER_description in the 0.9.8 text format ("name proto Kx= Au= Enc= Mac=").
  *   - the peer chain: the server's DER certificates through d2i_X509 into a STACK of X509 (SSL_get_peer_cert_chain),
  *     the leaf with a reference (SSL_get_peer_certificate).
  *   - records go through the caller's BIOs (BIO_read/BIO_write: Qt's memory BIOs, javassl's socket BIO, the connect
- *     BIO under BIO_f_ssl) -- they are mbedTLS's send/recv callbacks.
- *   - verification: mbedTLS verifies (OPTIONAL mode, flags per chain depth); each error goes, as an X509_V_ERR_* code,
+ *     BIO under BIO_f_ssl) -- they are the engine's send/recv callbacks.
+ *   - verification: the engine verifies (it reports flags per chain depth); each error goes, as an X509_V_ERR_* code,
  *     through a real X509_STORE_CTX (error, error_depth, current_cert) to the SSL's verify callback (else the store's
  *     verify_cb), and fails the handshake when verify_mode has SSL_VERIFY_PEER and the callback says so, as 0.9.8's
  *     ssl_verify_cert_chain does. The host name is NOT checked (0.9.8 never did; Qt checks it itself).
  * Our own state lives AFTER the public struct in one allocation (SSLX / CTXX): the SSL* / SSL_CTX* callers hold point
  * at the 0.9.8 struct, whose layout is untouched.
  * Every *_method() gives TLS 1.2 + 1.3 (negotiated); SSLv2/SSLv3/TLS 1.0 are never spoken. Client side only (the
- * shared mbedTLS build has no server): SSL_accept fails cleanly.
+ * engine is built without a server): SSL_accept fails cleanly.
  * The ordinals this file does not implement are ossl_stubs.c (fail safely, SSL error queued).
  */
 #include <stdlib.h>
@@ -119,7 +119,7 @@ EXPORT_C SSL_METHOD *TLSv1_server_method(void) { return METHOD(m_server); }
 EXPORT_C SSL_METHOD *TLSv1_method(void) { return METHOD(m_both); }
 
 /* ------------------------------------------------------------------------------------------------------------ */
-/* ciphers: what phorepoc_mbedtls_config.h enables, OpenSSL names                                                 */
+/* ciphers: what the engine offers, OpenSSL names                                                                 */
 
 typedef struct
 	{
@@ -273,20 +273,20 @@ EXPORT_C int SSL_library_init(void)
 	OPENSSL_add_all_algorithms_noconf();
 	if (pe_global_init())
 		{
-		LTRACE("psa_crypto_init failed");
+		LTRACE("the TLS engine could not start");
 		return 0;
 		}
 	return 1;
 	}
 
-/* push an error with the mbedTLS text as its data */
-static void ssl_err_mbed(int func, int reason, int mbed_err)
+/* push an error with the engine's text as its data */
+static void ssl_err_engine(int func, int reason, int engine_err)
 	{
 	char buf[120];
 	SSLerr(func, reason);
-	if (mbed_err)
+	if (engine_err)
 		{
-		pe_error_string(mbed_err, buf, sizeof(buf));
+		pe_error_string(engine_err, buf, sizeof(buf));
 		ERR_add_error_data(1, buf);
 		}
 	}
@@ -411,7 +411,7 @@ EXPORT_C long SSL_CTX_ctrl(SSL_CTX *ctx, int cmd, long larg, void *parg)
 
 EXPORT_C int SSL_CTX_set_cipher_list(SSL_CTX *ctx, const char *str)
 	{
-	/* mbedTLS's own preference list (TLS 1.3 + ECDHE AEAD first) always applies; a request is accepted as long as it
+	/* the engine's own preference list (TLS 1.3 + ECDHE AEAD first) always applies; a request is accepted as long as it
 	 * could name something (Qt passes back names from SSL_get_ciphers) */
 	if (ctx == NULL || str == NULL || *str == 0)
 		{
@@ -585,7 +585,7 @@ EXPORT_C int SSL_CTX_use_certificate(SSL_CTX *ctx, X509 *x)
 
 EXPORT_C int SSL_CTX_use_certificate_file(SSL_CTX *ctx, const char *file, int type)
 	{
-	(void)type;					/* PEM or DER: mbedTLS tells them apart */
+	(void)type;					/* PEM or DER: the engine tells them apart */
 	if (ctx == NULL || file == NULL || pe_cred_set_cert_file(CX(ctx)->cred, file))
 		{
 		SSLerr(SSL_F_SSL_CTX_USE_CERTIFICATE_FILE, SSL_R_X509_LIB);
@@ -1032,7 +1032,7 @@ static void build_peer_chain(SSL *s)
 		}
 	}
 
-/* ---- verification: mbedTLS's per-depth flags -> 0.9.8 X509_V_ERR_* through the verify callbacks ---- */
+/* ---- verification: the engine's per-depth flags -> 0.9.8 X509_V_ERR_* through the verify callbacks ---- */
 
 static int is_self_issued(X509 *c)
 	{
@@ -1106,7 +1106,7 @@ static int verify_peer(SSL *s)
 	if (cb == NULL && store != NULL)
 		cb = store->verify_cb;
 	if (depths == 0 && pe_conn_verify_flags(x->conn) != 0)
-		depths = 1;				/* no anchors at all: mbedTLS flagged the chain without walking it */
+		depths = 1;				/* no anchors at all: the engine flagged the chain without walking it */
 	for (d = depths - 1; d >= 0 && accept; d--)
 		{
 		unsigned f = pe_conn_verify_flags_at(x->conn, d);
@@ -1190,7 +1190,7 @@ static int do_handshake(SSL *s)
 			}
 		if (s->server)
 			{
-			/* the shared mbedTLS build is a TLS client */
+			/* the engine is a TLS client */
 			SSLerr(SSL_F_SSL_DO_HANDSHAKE, SSL_R_UNSUPPORTED_SSL_VERSION);
 			x->failed = 1;
 			set_err(s, SSL_ERROR_SSL);
@@ -1207,7 +1207,7 @@ static int do_handshake(SSL *s)
 		LTRACE("connect: sni=%s anchors: store %d + files %d", sni ? sni : "(none)", nstore, pe_trust_count(c->trust));
 		if (pe_conn_start(x->conn, 0, sni, c->trust, c->cred, io_send, io_recv, s))
 			{
-			ssl_err_mbed(SSL_F_SSL_DO_HANDSHAKE, SSL_R_SSL_HANDSHAKE_FAILURE, pe_conn_last_error(x->conn));
+			ssl_err_engine(SSL_F_SSL_DO_HANDSHAKE, SSL_R_SSL_HANDSHAKE_FAILURE, pe_conn_last_error(x->conn));
 			x->failed = 1;
 			set_err(s, SSL_ERROR_SSL);
 			return -1;
@@ -1259,7 +1259,7 @@ static int do_handshake(SSL *s)
 		pe_error_string(pe_conn_last_error(x->conn), buf, sizeof(buf));
 		LTRACE("handshake failed: -0x%x %s", -pe_conn_last_error(x->conn), buf);
 #endif
-		ssl_err_mbed(SSL_F_SSL_DO_HANDSHAKE, SSL_R_SSL_HANDSHAKE_FAILURE, pe_conn_last_error(x->conn));
+		ssl_err_engine(SSL_F_SSL_DO_HANDSHAKE, SSL_R_SSL_HANDSHAKE_FAILURE, pe_conn_last_error(x->conn));
 		x->failed = 1;
 		set_err(s, SSL_ERROR_SSL);
 		return -1;
@@ -1315,7 +1315,7 @@ static int io_result(SSL *s, int r, int func)
 		set_err(s, SSL_ERROR_SYSCALL);
 		return -1;
 	default:
-		ssl_err_mbed(func, ERR_R_INTERNAL_ERROR, pe_conn_last_error(x->conn));
+		ssl_err_engine(func, ERR_R_INTERNAL_ERROR, pe_conn_last_error(x->conn));
 		set_err(s, SSL_ERROR_SSL);
 		return -1;
 		}

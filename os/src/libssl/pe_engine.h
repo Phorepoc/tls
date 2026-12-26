@@ -1,10 +1,10 @@
 /* Copyright The Phorepoc Authors
  * SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0 */
 
-/* pe_engine.h -- the mbedTLS side of the libssl.dll drop-in, behind a plain C interface.
+/* pe_engine.h -- the OpenSSL 3 side of the libssl.dll drop-in, behind a plain C interface.
  *
- * The OpenSSL 0.9.8 side (ossl_ssl.c) never includes an mbedTLS header and this side never includes an OpenSSL one:
- * the two APIs share names ("ssl.h", "x509.h", SSL_* macros), so they meet only here. Types are opaque.
+ * The OpenSSL 0.9.8 side (ossl_ssl.c) never includes an OpenSSL 3 header and this side (pe_engine_openssl.c) never includes
+ * a 0.9.8 one: the two share every name, so they meet only here. Types are opaque.
  */
 #ifndef PE_ENGINE_H
 #define PE_ENGINE_H
@@ -31,7 +31,7 @@ typedef int (*pe_io_fn)(void *arg, unsigned char *buf, int len);
 #define PE_EOF			(-5)	/* the transport ended without close_notify */
 #define PE_IOERR		(-6)	/* the transport failed */
 
-/* per-certificate verification flags (the mbedTLS MBEDTLS_X509_BADCERT_* values) */
+/* per-certificate verification flags (the values are this interface's own) */
 #define PE_BAD_EXPIRED		0x01
 #define PE_BAD_REVOKED		0x02
 #define PE_BAD_CN_MISMATCH	0x04
@@ -85,13 +85,13 @@ int pe_conn_pending(pe_conn *p);
 int pe_conn_version(pe_conn *p);			/* 0x0303 = TLS 1.2, 0x0304 = TLS 1.3, 0 = none */
 const char *pe_conn_version_str(pe_conn *p);	/* "TLSv1.2" / "TLSv1.3" */
 int pe_conn_suite(pe_conn *p);				/* the IANA cipher-suite id, 0 = none */
-const char *pe_conn_suite_name(pe_conn *p);	/* mbedTLS's name for it */
+const char *pe_conn_suite_name(pe_conn *p);	/* the engine's name for it */
 int pe_conn_peer_count(pe_conn *p);			/* the peer's chain as sent, leaf first */
 int pe_conn_peer_der(pe_conn *p, int idx, const unsigned char **der);	/* returns the length */
 int pe_conn_verify_depths(pe_conn *p);		/* 1 + the deepest depth the verify callback saw (0 = not run) */
 unsigned pe_conn_verify_flags_at(pe_conn *p, int depth);
-unsigned pe_conn_verify_flags(pe_conn *p);	/* mbedtls_ssl_get_verify_result */
-int pe_conn_last_error(pe_conn *p);			/* the last mbedTLS error code */
+unsigned pe_conn_verify_flags(pe_conn *p);	/* PE_BAD_*, 0 = verified */
+int pe_conn_last_error(pe_conn *p);			/* the engine's last error code */
 void pe_error_string(int err, char *buf, int len);
 
 #ifdef __cplusplus

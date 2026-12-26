@@ -1,0 +1,6 @@
+# Copyright The Phorepoc Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Texts no program or library of an image may contain (the pdk's tools/byname_audit.py): <text> <reason>
+# (mbedTLS writes its cipher suites this way, OpenSSL "TLS_AES_128_GCM_SHA256")
+TLS1-3-AES-128-GCM-SHA256 mbedTLS is for the package for older phones only; the TLS engine of the images is OpenSSL

@@ -1,21 +1,20 @@
 # tls
 
 Symbian's own TLS stops at TLS 1.0, so most of today's web refuses to talk to it. This repository replaces it with
-TLS 1.2 and 1.3, modern ciphers and certificate checks against Mozilla's root certificates. There are two engines
-behind the same `SSL.DLL`:
+TLS 1.2 and 1.3, modern ciphers and certificate checks against Mozilla's root certificates. OpenSSL is the
+engine of Phorepoc OS; a small package brings the same `SSL.DLL` to older Symbian phones with mbedTLS:
 
-- **[OpenSSL](https://github.com/openssl/openssl) 3.5 LTS** is what [Phorepoc OS](https://github.com/Phorepoc) images
-  use on their boards (x32 PCs, ARM phones and the boards to come).
-- **[mbedTLS](https://github.com/Mbed-TLS/mbedtls) 3.6** is what the drop-in for older Symbian phones uses: it is about
-  a tenth of the size.
+- **[OpenSSL](https://github.com/openssl/openssl) 3.5 LTS** is in every image of [Phorepoc OS](https://github.com/Phorepoc),
+  on 32-bit and 64-bit PCs and phones.
+- **[mbedTLS](https://github.com/Mbed-TLS/mbedtls) 3.6** is only in the drop-in for older Symbian phones, where its size
+  counts: it is about a tenth of OpenSSL's.
 
 It replaces two libraries:
 
 - **`SSL.DLL`** sits behind the system's `SecureSocket`, which the network stack and the browsers use. It's a drop-in
   replacement with the same exports as the original.
 - **`libssl.dll`** offers Open C's OpenSSL 0.9.8 interface, which Qt, Java, Internet Radio and other Open C programs
-  use, with modern TLS behind it from the same engine as `SSL.DLL` (OpenSSL 3 on the boards, mbedTLS with
-  `ENGINE=mbedtls`).
+  use, with OpenSSL 3 behind it.
 
 This repository does not keep copies of OpenSSL, mbedTLS or the certificate bundle. The recipes download the exact versions in
 `openssl.lock`, `mbedtls.lock` and `cacert.lock` and check their SHA-256.
@@ -51,12 +50,13 @@ This repository is built together with the OS, like a device repository. Inside 
 ```sh
 export PHOREPOC_PDK=/pdk PHOREPOC_CORE=/core PHOREPOC_OS_ROOT=/core/os PHOREPOC_SYMBIAN=/symbian PHOREPOC_BUILD=/build
 export PHOREPOC_ADAPTATIONS=<device repositories>:/tls
-bash /tls/build.sh                     # OpenSSL and mbedTLS (x32 archives) and the certificate bundle
-python3 /pdk/tools/emitter/build_mmp_x32.py ssl libssl_mbed ssltest
+bash /tls/build.sh                     # OpenSSL (x32 archives) and the certificate bundle
+python3 /pdk/tools/emitter/build_mmp_x32.py ssl libssl_ph ssltest
 ```
 
-`recipes/build_mbedtls.sh --arm` builds mbedTLS for ARM. On ARM, the components compile mbedTLS straight into the DLL;
-`recipes/build_openssl.sh --arm` builds the OpenSSL archives the ARM board build links. ENGINE=mbedtls skips OpenSSL.
+`recipes/build_openssl.sh --arm` builds the archives for 32-bit ARM, `--lp64` those for the 64-bit architectures. The
+package for older phones compiles mbedTLS straight into its DLL and needs only `recipes/fetch_mbedtls.sh`.
+`recipes/build_mbedtls.sh --arm` makes an archive of it for other programs for those phones, such as the NetSurf engine.
 
 ## How `SSL.DLL` behaves
 
@@ -66,7 +66,7 @@ more than 24 hours. They're kept in memory and in a file in the program's privat
 Only sessions whose certificate checked out cleanly are remembered. If you accepted a certificate by hand in the
 security dialog, you'll be asked again every time.
 
-**It shows certificates the old system can't read.** The system's certificate parser is older than many of today's
+**It shows certificates the old system can't read** (on older phones; Phorepoc OS reads them itself). The system's certificate parser is older than many of today's
 certificates, so on its own it would show the user nothing. When that happens, the security dialog gets a stand-in
 with the real subject, issuer, serial number and dates. It's only for display. mbedTLS has already checked the real
 certificate.
@@ -106,16 +106,15 @@ configuration to a real server to grade its ClientHello.
 
 ## What's in here
 
-- `os/src/ssl/` is `SSL.DLL`, one file per engine (`tlsconnection_mbed.cpp`, `tlsconnection_openssl.cpp`). The session
+- `os/src/ssl/` is `SSL.DLL`: `tlsconnection_openssl.cpp` for the images, `tlsconnection_mbed.cpp` for older phones. The session
   cache, the stand-in certificate and the settings parser are split out so
   they can be tested on a computer.
-- `os/src/libssl/` is `libssl.dll`: the OpenSSL 0.9.8 interface (`ossl_ssl.c`) over one engine (`pe_engine.c` for
-  mbedTLS, `pe_engine_openssl.c` for OpenSSL 3).
-- `os/src/mbedtls/` has the Phorepoc mbedTLS configuration and its source of randomness on Phorepoc OS.
+- `os/src/libssl/` is `libssl.dll`: the OpenSSL 0.9.8 interface (`ossl_ssl.c`) over OpenSSL 3 (`pe_engine_openssl.c`).
+- `os/src/mbedtls/` has the mbedTLS configuration of the package for older phones and its source of randomness.
 - `os/src/tests/` has the tests above, plus `ssltest` for the OpenSSL interface and `sslprobe`, which shows which
   `SSL.DLL` a phone actually loads.
-- `os/src/openssl/` has the OpenSSL engine's source of randomness.
-- `recipes/` downloads and builds OpenSSL and mbedTLS and downloads the certificates. `build.sh` runs them all.
+- `os/src/openssl/` has OpenSSL's source of randomness and the user's changes to the authorities.
+- `recipes/` downloads and builds OpenSSL and downloads mbedTLS and the certificates. `build.sh` prepares an x32 build.
 - `registry/components_tls.py` lists the components.
 
 ## Licensing
@@ -132,23 +131,19 @@ Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) for the licenc
 
 ## Engines
 
-| build | engine behind `SSL.DLL` | switch |
+| build | engine | components |
 |---|---|---|
-| a board image (x32 or ARM) | OpenSSL 3.5 | the default |
-| a board image, mbedTLS instead | mbedTLS 3.6 | `ENGINE=mbedtls` in the build's environment |
-| the drop-in for older Symbian phones (`ssl_legacy`) | mbedTLS 3.6 | always |
+| an image, any architecture | OpenSSL 3.5 | `ssl`, `ssl_ph`, `libssl_ph` |
+| the drop-in for older Symbian phones | mbedTLS 3.6 | `ssl_legacy` |
 
-`ENGINE` is read by `registry/components_tls.py` (which component uses which `.mmp`) and `recipes/prepare.sh` (which
-libraries get built). `libssl.dll` follows `ENGINE` too; its exports don't depend on the engine. Its OpenSSL 3 engine
-(`os/src/libssl/pe_engine_openssl.c`, built as `pe_openssl.lib`) links a renamed copy of the OpenSSL 3 archives
-(`recipes/rename_openssl.sh`: every symbol gets the prefix `ph3_`), because `libssl.dll` itself exports the OpenSSL
-0.9.8 names and imports Open C's 0.9.8 `libcrypto.dll`.
+An image has no mbedTLS, and its build does not download it. The engine of `libssl.dll` (`os/src/libssl/pe_engine_openssl.c`,
+built as `pe_openssl.lib`) links a renamed copy of the OpenSSL 3 archives (`recipes/rename_openssl.sh`: every symbol gets the
+prefix `ph3_`), because `libssl.dll` itself exports the OpenSSL 0.9.8 names and imports Open C's 0.9.8 `libcrypto.dll`.
 
 ```sh
 bash /tls/recipes/fetch_openssl.sh           # the pinned tarball (openssl.lock, SHA-256 checked)
 bash /tls/recipes/build_openssl.sh           # x32 archives (--arm: ARM) -> thirdparty/<arch>/lib/{libssl,libcrypto}.a
-python3 /pdk/tools/emitter/build_mmp_x32.py ssl                   # OpenSSL engine
-ENGINE=mbedtls python3 /pdk/tools/emitter/build_mmp_x32.py ssl    # mbedTLS engine
+python3 /pdk/tools/emitter/build_mmp_x32.py ssl libssl_ph
 bash /tls/os/src/tests/opensslhost/run.sh    # host test of the OpenSSL engine (see Tests)
 ```
 
@@ -169,9 +164,8 @@ BIOs; the transport AOs, the three client ops and the security dialog are the sa
 - Sessions are `i2d_SSL_SESSION` images in the same cache container (`tls_sesscache.cpp`, built with `PHSC_NO_MBEDTLS`),
   in its own file (`phtls_ossl_sess.dat`: the two engines' images are not interchangeable).
 - Entropy is the kernel RNG through a seed-source provider (`os/src/openssl/seed_symbian.cpp`).
-- Not ported yet: the stand-in certificate for the platform's older X.509 parser (`tls_stubcert.cpp` reads the
-  certificate with mbedTLS), and the exact `bad_certificate` alert when the user refuses a certificate (OpenSSL sends
-  `close_notify`).
+- There is no stand-in certificate for the security dialog: the images' own X.509 parser reads today's certificates.
+- When the user refuses a certificate, OpenSSL sends `close_notify`, not the exact `bad_certificate` alert.
 - The size: the OpenSSL `ssl.dll` is about 2 MB, the mbedTLS one about 265 KB.
 
 The OpenSSL 3 headers are put ahead of Open C's `<openssl/...>` (the 0.9.8 API) with `incs_first`.

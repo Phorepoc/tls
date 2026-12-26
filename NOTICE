@@ -9,11 +9,11 @@ Not part of this repository, fetched at build time (recipes/fetch_openssl.sh, re
 
 - OpenSSL 3.5 (https://github.com/openssl/openssl), copyright The OpenSSL Project Authors; Apache-2.0
   (LICENSES/Apache-2.0.txt, LICENSES/OpenSSL-NOTICE.txt). The release is pinned by SHA-256 in openssl.lock. It is the
-  TLS engine of the board builds (ENGINE, README.md "Engines"); the drop-in for older phones does not contain it.
+  TLS engine of the images; the drop-in for older phones does not contain it.
 
 - mbedTLS 3.6 (https://github.com/Mbed-TLS/mbedtls), copyright The Mbed TLS Contributors. Dual-licensed
   Apache-2.0 OR GPL-2.0-or-later; Phorepoc uses it under the Apache-2.0 option. The release is pinned by SHA-256 in
-  mbedtls.lock.
+  mbedtls.lock. Only the drop-in for older phones (tls-legacy-arm.sis) contains it; the images do not.
 - Mozilla's CA certificate bundle, as extracted and published by curl (https://curl.se/docs/caextract.html),
   licensed MPL-2.0 (https://www.mozilla.org/MPL/2.0/). Pinned by SHA-256 in cacert.lock; it is data, shipped with
   the OS image, not linked into any code.

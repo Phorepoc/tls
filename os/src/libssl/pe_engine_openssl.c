@@ -1,8 +1,7 @@
 /* Copyright The Phorepoc Authors
  * SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0 */
 
-/* pe_engine_openssl.c -- the OpenSSL 3 engine under the libssl.dll drop-in (see pe_engine.h); the mbedTLS one is
- * pe_engine.c. Same contract, same behaviour:
+/* pe_engine_openssl.c -- the OpenSSL 3 engine under the libssl.dll drop-in (see pe_engine.h):
  *   - one pe_conn = one SSL_CTX + one SSL, so each SSL's SNI, trust anchors and client credentials stay independent;
  *   - verification never stops the handshake: the verify callback records every certificate's problems per chain
  *     depth as PE_BAD_* flags and lets it finish; the OpenSSL 0.9.8 side (ossl_ssl.c) decides from verify_mode and
@@ -364,7 +363,7 @@ int pe_cred_add_chain_der(pe_cred *c, const unsigned char *der, int len)
 		return -1;
 	if (!c->cert)
 		{
-		c->cert = x;					/* as mbedTLS: the first certificate of the list is the leaf */
+		c->cert = x;					/* the first certificate of the list is the leaf */
 		return 0;
 		}
 	if (!sk_X509_push(c->chain, x))
