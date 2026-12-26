@@ -147,13 +147,40 @@ static void SpinUnlock(TInt& aLock)
 static RHeap* gSharedHeap;
 static TInt gSharedHeapLock;
 
-static RHeap* EnterShared()
+// The DLL stays in the process. The secure socket layer opens it once per thread and closes it with the thread's last
+// connection (CSecureSocketLibraryLoader::Unload); with no other user left it was unloaded, and everything said here to
+// live as long as the process was forgotten: each new thread left one more heap behind (Catalogue: one per download, until
+// the address space ran out) and parsed the trust anchors again. A handle owned by the process keeps it.
+_LIT(KOwnName, "SSL.DLL");
+
+static void KeepLoaded()
+	{
+	RLibrary self;
+	if (self.Load(KOwnName) != KErrNone)
+		return;
+	RLibrary kept = self;
+	kept.Duplicate(RThread(), EOwnerProcess);		// (never closed)
+	self.Close();
+	}
+
+// False: no memory for the heap. Nothing may call OpenSSL then: what it allocates on a thread's own heap is lost with the
+// thread, and the next error text or cache entry it touches is a crash.
+static TBool SharedReady()
 	{
 	SpinLock(gSharedHeapLock);
 	if (!gSharedHeap)
-		gSharedHeap = UserHeap::ChunkHeap(NULL, 0x8000, 0x1000000, 0x4000);	// (NULL on failure: the thread's own heap then)
+		{
+		gSharedHeap = UserHeap::ChunkHeap(NULL, 0x8000, 0x1000000, 0x4000);
+		if (gSharedHeap)
+			KeepLoaded();
+		}
 	SpinUnlock(gSharedHeapLock);
-	return gSharedHeap ? User::SwitchHeap(gSharedHeap) : NULL;
+	return gSharedHeap != NULL;
+	}
+
+static RHeap* EnterShared()
+	{
+	return SharedReady() ? User::SwitchHeap(gSharedHeap) : NULL;
 	}
 
 class TSharedHeap
@@ -665,6 +692,8 @@ void CTlsConnection::ConstructL()
 	iSender = new(ELeave) CTlsIo(*this, ETrue);
 	iReceiver = new(ELeave) CTlsIo(*this, EFalse);
 	ReadSettings(iSettings);
+	if (!SharedReady())
+		User::Leave(KErrNoMemory);
 
 	// the library: the seed source on the kernel RNG, once per process (repeat calls return at once)
 	TInt seeded;
@@ -732,6 +761,7 @@ CTlsConnection::~CTlsConnection()
 	delete iSender;
 	delete iReceiver;
 	delete iServerCert;
+	if (iCtx)							// (NULL: ConstructL left before it used the library)
 		{
 		TEngine engine;
 		SSL_free(iSsl);					// (frees the BIOs it holds)
