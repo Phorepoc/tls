@@ -48,12 +48,13 @@ t() { date -u -d "$1" +%y%m%d%H%M%SZ; }
 ca ca "Phorepoc Test CA"
 ca rogueca "Unknown CA"
 openssl x509 -in ca.pem -outform DER -out ca.der
+cat ca.pem rogueca.pem > bundle.pem
 leaf good ca "$(t '-1 day')" "$(t '+10 days')"
 leaf expired ca "$(t '-20 days')" "$(t '-10 days')"
 leaf rogue rogueca "$(t '-1 day')" "$(t '+10 days')"
 g++ -O1 -I"$TLS/os/src/tests/opensslhost/shim" -I"$B/include" -I"$OPENSSL_SRC/include" \
     -c "$TLS/os/src/openssl/seed_symbian.cpp" -o seed.o
-gcc -O1 -g -Wall -I"$TLS/os/src/libssl" -I"$B/include" -I"$OPENSSL_SRC/include" \
+gcc -O1 -g -Wall -I"$TLS/os/src/libssl" -I"$TLS/os/src/openssl" -I"$B/include" -I"$OPENSSL_SRC/include" \
     "$here/hostlibssl.c" "$TLS/os/src/libssl/pe_engine_openssl.c" seed.o "$B/libssl.a" "$B/libcrypto.a" -lstdc++ \
     -o hostlibssl
 ./hostlibssl "$W"

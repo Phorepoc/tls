@@ -55,6 +55,8 @@ pe_trust *pe_trust_new(void);
 void pe_trust_free(pe_trust *t);
 int pe_trust_add_file(pe_trust *t, const char *path);	/* PEM/DER bundle; returns certificates added (>= 0) or -1 */
 int pe_trust_add_path(pe_trust *t, const char *dir);	/* every file in a directory; same */
+int pe_trust_add_system(pe_trust *t, const char *path);	/* the image's bundle with the user's changes (Control Panel >
+														   Certificates); same, -1 also when they cannot be read */
 int pe_trust_count(const pe_trust *t);
 
 pe_cred *pe_cred_new(void);

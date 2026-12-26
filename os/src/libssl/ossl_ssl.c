@@ -231,7 +231,7 @@ EXPORT_C char *SSL_CIPHER_get_version(const SSL_CIPHER *c)
 static int g_ssl_strings_loaded;
 static ERR_STRING_DATA g_ssl_str_functs[] =
 	{
-	{ ERR_PACK(ERR_LIB_SSL, 0, 0), "SSL routines (mbedTLS)" },
+	{ ERR_PACK(ERR_LIB_SSL, 0, 0), "SSL routines" },
 	{ 0, NULL }
 	};
 static ERR_STRING_DATA g_ssl_str_reasons[] =
@@ -248,7 +248,7 @@ static ERR_STRING_DATA g_ssl_str_reasons[] =
 	{ ERR_PACK(ERR_LIB_SSL, 0, SSL_R_NO_PRIVATE_KEY_ASSIGNED), "no private key assigned" },
 	{ ERR_PACK(ERR_LIB_SSL, 0, SSL_R_BAD_SSL_FILETYPE), "bad ssl filetype" },
 	{ ERR_PACK(ERR_LIB_SSL, 0, SSL_R_X509_LIB), "x509 lib" },
-	{ ERR_PACK(ERR_LIB_SSL, 0, ERR_R_DISABLED), "not implemented by the mbedTLS libssl" },
+	{ ERR_PACK(ERR_LIB_SSL, 0, ERR_R_DISABLED), "not implemented by this libssl" },
 	{ 0, NULL }
 	};
 
@@ -959,7 +959,7 @@ static void ctx_load_default_paths(CTXX *c)
 		if (f == NULL)
 			continue;
 		fclose(f);
-		LTRACE("default CA bundle %s: %d certificates", path, pe_trust_add_file(c->trust, path));
+		LTRACE("default CA bundle %s: %d certificates", path, pe_trust_add_system(c->trust, path));
 		return;
 		}
 	LTRACE("default CA bundle: none found");

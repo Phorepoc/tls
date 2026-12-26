@@ -12,6 +12,39 @@
 #include <string.h>
 
 #include "pe_engine.h"
+#include "trust_parse.h"			/* the code that reads the certificate store's answer, as ssl.dll and libssl.dll build it */
+#include <openssl/pem.h>
+#include <openssl/evp.h>
+
+/* ---- the certificate store of the device, played by the test ---- */
+static unsigned char g_answer[8192];
+static int g_answer_len, g_serial, g_store_err;
+
+int phorepoc_trust_serial(void)
+	{
+	return g_serial;
+	}
+
+int phorepoc_trust_changes(unsigned char **data, int *len, int *serial)
+	{
+	*data = NULL;
+	*len = 0;
+	if (g_store_err)
+		return g_store_err;
+	if (!ph_trust_well_formed(g_answer, g_answer_len) || (*data = (unsigned char *)malloc((size_t)g_answer_len)) == NULL)
+		return -20;
+	memcpy(*data, g_answer, (size_t)g_answer_len);
+	*len = g_answer_len;
+	*serial = g_serial;
+	return 0;
+	}
+
+static void put32(unsigned v)
+	{
+	int i;
+	for (i = 0; i < 4; i++)
+		g_answer[g_answer_len++] = (unsigned char)(v >> (8 * i));
+	}
 
 /* ---- an in-memory pipe: two byte queues ---- */
 typedef struct { unsigned char b[1 << 16]; int n; int closed; } q_t;
@@ -112,6 +145,86 @@ static unsigned leaf_flags(pair_t *t)
 	return pe_conn_verify_flags_at(t->c, 0);
 	}
 
+static X509 *cert_file(const char *name)
+	{
+	FILE *f = fopen(P(name), "rb");
+	X509 *x = f ? PEM_read_X509(f, NULL, NULL, NULL) : NULL;
+	if (f)
+		fclose(f);
+	return x;
+	}
+
+/* the answer: `off` = the authority switched off, `add` = the one the user added (NULL = none) */
+static void answer(const char *off, const char *add)
+	{
+	X509 *x;
+	g_answer_len = 0;
+	g_serial = (g_serial | 1) + 2;
+	put32(1);
+	put32((unsigned)g_serial);
+	put32(off ? 1 : 0);
+	if (off && (x = cert_file(off)) != NULL)
+		{
+		X509_digest(x, EVP_sha1(), g_answer + g_answer_len, NULL);
+		g_answer_len += 20;
+		X509_free(x);
+		}
+	put32(add ? 1 : 0);
+	if (add && (x = cert_file(add)) != NULL)
+		{
+		unsigned char *p;
+		int n = i2d_X509(x, NULL);
+		put32((unsigned)n);
+		p = g_answer + g_answer_len;
+		i2d_X509(x, &p);
+		g_answer_len += n;
+		X509_free(x);
+		}
+	}
+
+static int system_count(void)
+	{
+	pe_trust *t = pe_trust_new();
+	int n = pe_trust_add_system(t, P("bundle.pem"));
+	CHECK(n < 0 || n == pe_trust_count(t), "system: %d added, %d there", n, pe_trust_count(t));
+	pe_trust_free(t);
+	return n;
+	}
+
+/* the image's authorities with the user's changes (bundle.pem = ca + rogueca) */
+static void test_system(void)
+	{
+	int i, len;
+	CHECK(system_count() == 2, "system: no store, the bundle alone");
+	g_serial = 2;
+	CHECK(system_count() == 2, "system: a store without changes");
+	answer("ca.pem", NULL);
+	CHECK(system_count() == 1, "system: one switched off");
+	answer("good.pem", NULL);
+	CHECK(system_count() == 2, "system: one switched off that is not in the bundle");
+	answer(NULL, "good.pem");
+	CHECK(system_count() == 3, "system: one added");
+	answer("rogueca.pem", "good.pem");
+	CHECK(system_count() == 2, "system: one switched off, one added");
+	g_store_err = -4;
+	CHECK(system_count() == -1, "system: changes that cannot be read: nothing is trusted");
+	g_store_err = 0;
+	/* an answer cut off anywhere, or with a byte too many, is refused */
+	len = g_answer_len;
+	for (i = 0; i < len; i++)
+		CHECK(!ph_trust_well_formed(g_answer, i), "system: %d of %d bytes taken", i, len);
+	CHECK(!ph_trust_well_formed(g_answer, len + 1), "system: a byte too many taken");
+	CHECK(ph_trust_well_formed(g_answer, len), "system: the whole answer refused");
+	/* sizes that would lead past the end */
+	g_answer[11] = 0x7f;
+	CHECK(!ph_trust_well_formed(g_answer, len), "system: 0x7f000001 hashes taken");
+	CHECK(system_count() == -1, "system: a damaged answer: nothing is trusted");
+	g_answer[11] = 0;
+	g_answer[12 + 20 + 4 + 3] = 0xff;
+	CHECK(!ph_trust_well_formed(g_answer, len), "system: a certificate of 4 GB taken");
+	g_serial = 0;
+	}
+
 int main(int argc, char **argv)
 	{
 	pair_t t;
@@ -121,6 +234,7 @@ int main(int argc, char **argv)
 	int n;
 	dir = argc > 1 ? argv[1] : ".";
 	CHECK(pe_global_init() == 0, "global init");
+	test_system();
 
 	/* 1. a good chain, the right name: handshake, no flags, TLS 1.3, data both ways, close_notify */
 	pair_start(&t, "ca.pem", "good.pem", "good.key", "test.phorepoc.invalid");

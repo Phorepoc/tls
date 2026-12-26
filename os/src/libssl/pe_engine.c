@@ -112,6 +112,11 @@ int pe_trust_add_file(pe_trust *t, const char *path)
 	return t->n - before;
 	}
 
+int pe_trust_add_system(pe_trust *t, const char *path)
+	{
+	return pe_trust_add_file(t, path);		/* (this engine is for phones without the store's request) */
+	}
+
 int pe_trust_add_path(pe_trust *t, const char *dir)
 	{
 	int before, rc;

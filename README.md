@@ -97,7 +97,7 @@ verified. The `docker run` line is at the top of the script.
 `SSL_set1_host`, verify result read afterwards). It checks a TLS 1.3 handshake and data both ways, a name mismatch,
 session resumption over TLS 1.3 and 1.2 through a serialised session image, ALPN, and sixteen handshakes in flight over
 one shared trust store. `os/src/tests/hostlibssl/run.sh` tests `libssl.dll`'s OpenSSL engine the same way, over
-an in-memory pipe: a good chain, an unknown CA, no trust anchors, an expired certificate, the wrong name, anchors added per
+an in-memory pipe: the user's changes to the authorities (also damaged answers of the store), a good chain, an unknown CA, no trust anchors, an expired certificate, the wrong name, anchors added per
 connection, close_notify, a transport that ends or fails. `os/src/tests/hostclient/run_openssl.sh <host> <port> <path>` connects the engine's
 configuration to a real server to grade its ClientHello.
 
@@ -161,6 +161,11 @@ BIOs; the transport AOs, the three client ops and the security dialog are the sa
   A worker thread's heap dies with the thread; OpenSSL's library state and the trust anchors outlive it. Handshakes of
   several threads take turns. The mbedTLS engine's lock (for its PSA key slots) does the same job.
 - The trust anchors are one `X509_STORE` per process, shared by every connection.
+- What is trusted: the image's list (`\resource\ssl\ca-bundle.crt`, a copy on `C:` wins) without the authorities the user
+  switched off for "Internet" in the Control Panel, plus those the user added and trusts for "Internet"
+  (`os/src/openssl/trust_symbian.h`, used by `ssl.dll` and `libssl.dll`). The device's certificate store counts the
+  changes in a property, so running programs follow with their next connection. Changes that exist but cannot be read
+  fail the connection. Saved sessions are dropped when the authorities change.
 - Sessions are `i2d_SSL_SESSION` images in the same cache container (`tls_sesscache.cpp`, built with `PHSC_NO_MBEDTLS`),
   in its own file (`phtls_ossl_sess.dat`: the two engines' images are not interchangeable).
 - Entropy is the kernel RNG through a seed-source provider (`os/src/openssl/seed_symbian.cpp`).

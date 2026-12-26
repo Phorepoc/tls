@@ -62,6 +62,7 @@
 #include "tls_sesscache.h"		// the engine-neutral container (PHSC_NO_MBEDTLS): i2d_SSL_SESSION blobs by host:port
 
 extern "C" int phorepoc_openssl_seed_init(void);		// seed_symbian.c
+#include "trust_symbian.h"
 
 
 _LIT(KCaBundleName, "ca-bundle.crt");
@@ -261,21 +262,82 @@ static void ReadSettings(phtls_conf& aConf)
 	fs.Close();
 	}
 
-// The trust anchors: one X509_STORE per process, parsed once on the shared heap and shared (read-only) by every
-// connection's SSL_CTX (SSL_CTX_set1_cert_store). The process's own reference is never dropped: it lives as long as the
-// process (the next connection must not parse ~140 certificates again).
+// The trust anchors: one X509_STORE per process on the shared heap, used (read-only) by every connection's SSL_CTX. It is
+// the image's bundle with the user's changes (trust_symbian.h: Control Panel > Certificates); after another change the next
+// connection makes a new one. gTrustPrint = SHA-1 of the bundle and the changes: a session is resumed without a look at
+// the certificate, so the cache belongs to the authorities it was made with. All of it is guarded by TEngine.
+static const TInt KTrustPrintLen = 20;
 static X509_STORE* gStore;
-static TInt gStoreLock;
+static TInt gStoreSerial;
+static unsigned char gTrustPrint[KTrustPrintLen];
 
-// The CA bundle (PEM): read with the file server (no libc stdio in the client's process needed), NUL-terminated.
-// A certificate that does not parse is skipped.
+static phsc gSess;
+static TInt gSessLock;
+
+// Bundle + changes -> store. NULL: no memory, or no certificate in it. A certificate that does not parse is skipped.
+static X509_STORE* MakeStore(const TDesC8& aPem, const unsigned char* aChanges, TInt aLen, unsigned char* aPrint, TInt& aCount)
+	{
+	aCount = 0;
+	X509_STORE* store = X509_STORE_new();
+	BIO* in = BIO_new_mem_buf(aPem.Ptr(), aPem.Length());
+	EVP_MD_CTX* md = EVP_MD_CTX_new();
+	TBool ok = store && in && md && EVP_DigestInit_ex(md, EVP_sha1(), NULL) && EVP_DigestUpdate(md, aPem.Ptr(), aPem.Length())
+			&& (aLen <= 8 || EVP_DigestUpdate(md, aChanges + 8, aLen - 8))		// (without the version and the serial)
+			&& EVP_DigestFinal_ex(md, aPrint, NULL);
+	X509* cert;
+	while (ok && (cert = PEM_read_bio_X509(in, NULL, NULL, NULL)) != NULL)
+		{
+		unsigned char hash[EVP_MAX_MD_SIZE];
+		if (aLen > 0 && !X509_digest(cert, EVP_sha1(), hash, NULL))
+			ok = EFalse;						// (cannot tell whether it is switched off)
+		else if ((aLen == 0 || !phorepoc_trust_is_off(aChanges, aLen, hash)) && X509_STORE_add_cert(store, cert))
+			++aCount;
+		X509_free(cert);
+		}
+	int pos = 0, len = 0, added = 0;
+	const unsigned char* der;
+	while (ok && aLen > 0 && (der = phorepoc_trust_next(aChanges, aLen, &pos, &len)) != NULL)
+		{
+		cert = d2i_X509(NULL, &der, len);
+		if (cert && X509_STORE_add_cert(store, cert))
+			++added;
+		X509_free(cert);
+		}
+	if (added > 0)
+		X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN);		// the user may trust an authority below a root
+	aCount += added;
+	ERR_clear_error();			// (the end of the file is an "error" to the PEM reader)
+	EVP_MD_CTX_free(md);
+	BIO_free(in);
+	if (!ok || aCount == 0)
+		{
+		X509_STORE_free(store);
+		store = NULL;
+		}
+	return store;
+	}
+
+// The store for a new connection, with a reference of its own (ReleaseTrustAnchors).
+// The CA bundle (PEM) is read with the file server: no libc stdio in the client's process needed.
 static X509_STORE* AcquireTrustAnchorsL()
 	{
-	SpinLock(gStoreLock);
-	X509_STORE* have = gStore;
-	SpinUnlock(gStoreLock);
+	TInt serial = phorepoc_trust_serial();
+	X509_STORE* have = NULL;
+		{
+		TEngine engine;
+		if (gStore && gStoreSerial == serial)
+			{
+			have = gStore;
+			X509_STORE_up_ref(have);
+			}
+		}
 	if (have)
 		return have;
+	unsigned char* changes = NULL;
+	int len = 0;
+	if (serial & 1)
+		User::LeaveIfError(phorepoc_trust_changes(&changes, &len, &serial));
+	CleanupStack::PushL(TCleanupItem(&free, changes));
 	RFs fs;
 	User::LeaveIfError(fs.Connect());
 	CleanupClosePushL(fs);
@@ -289,63 +351,48 @@ static X509_STORE* AcquireTrustAnchorsL()
 	TInt size = 0;
 	User::LeaveIfError(f.Size(size));
 	RBuf8 pem;
-	pem.CreateL(size + 1);
+	pem.CreateL(size);
 	CleanupClosePushL(pem);
 	User::LeaveIfError(f.Read(pem));
-	pem.Append(TChar(0));
-	// PEM -> X509_STORE
-	X509_STORE* fresh = NULL;
 	TInt n = 0;
 		{
 		TEngine engine;
-		fresh = X509_STORE_new();
-		BIO* in = BIO_new_mem_buf(pem.Ptr(), pem.Length() - 1);
-		if (in && fresh)
-			{
-			X509* cert;
-			while ((cert = PEM_read_bio_X509(in, NULL, NULL, NULL)) != NULL)
-				{
-				if (X509_STORE_add_cert(fresh, cert))
-					++n;
-				X509_free(cert);
-				}
-			ERR_clear_error();			// (the end of the file is an "error" to the PEM reader)
-			}
-		BIO_free(in);
-		}
-	TLSLOG("[ssl] %d trust anchors", n);
-	CleanupStack::PopAndDestroy(3, &fs);
-	if (n == 0)
-		{
+		unsigned char print[EVP_MAX_MD_SIZE];
+		X509_STORE* fresh = MakeStore(pem, changes, len, print, n);
 		if (fresh)
 			{
-			TEngine engine;
-			X509_STORE_free(fresh);
+			if (gStore && Mem::Compare(print, KTrustPrintLen, gTrustPrint, KTrustPrintLen) != 0)
+				{
+				SpinLock(gSessLock);
+				phsc_clear(&gSess);
+				SpinUnlock(gSessLock);
+				}
+			X509_STORE_free(gStore);			// (the connections that use the old one hold it)
+			gStore = fresh;
+			gStoreSerial = serial;
+			Mem::Copy(gTrustPrint, print, KTrustPrintLen);
+			have = fresh;
+			X509_STORE_up_ref(have);
 			}
+		}
+	TLSLOG("[ssl] %d trust anchors, changes of the user: %d bytes (serial %d)", n, len, serial);
+	CleanupStack::PopAndDestroy(4);
+	if (!have)
 		User::Leave(KErrNotFound);
-		}
-	SpinLock(gStoreLock);
-	X509_STORE* dead = NULL;
-	if (gStore)							// another thread was faster: use its store
-		dead = fresh;
-	else
-		gStore = fresh;
-	have = gStore;
-	SpinUnlock(gStoreLock);
-	if (dead)
-		{
-		TEngine engine;
-		X509_STORE_free(dead);
-		}
 	return have;
+	}
+
+static void ReleaseTrustAnchors(TAny* aStore)
+	{
+	TEngine engine;
+	X509_STORE_free(static_cast<X509_STORE*>(aStore));
 	}
 
 // The session cache (tls_sesscache.h; the container is the mbedTLS engine's): in memory per process, and a file in the
 // process's private data so a restart resumes too. An entry is an i2d_SSL_SESSION image (it carries the server's
 // certificate chain, so a resumed connection still has a peer certificate for the UI). Written to a temporary file and
-// renamed over the old one (RFs::Replace is atomic); a damaged file is ignored (CRC).
-static phsc gSess;
-static TInt gSessLock;
+// renamed over the old one (RFs::Replace is atomic); a damaged file is ignored (CRC). The file starts with gTrustPrint: with
+// other authorities it is not used.
 static TInt gSessLoaded;
 _LIT(KSessFile, "phtls_ossl_sess.dat");		// (not the mbedTLS engine's file: the images are not interchangeable)
 _LIT(KSessTmp, "phtls_ossl_sess.tmp");
@@ -395,9 +442,13 @@ static void SessionsLoadOnce(TBool aPersist)
 			{
 			if (f.Read(img) == KErrNone)
 				{
-				SpinLock(gSessLock);
-				{ TSharedHeap shared; phsc_deserialize(&gSess, img.Ptr(), (size_t)img.Length(), NowSeconds()); }
-				SpinUnlock(gSessLock);
+				TEngine engine;
+				if (img.Length() > KTrustPrintLen && Mem::Compare(img.Ptr(), KTrustPrintLen, gTrustPrint, KTrustPrintLen) == 0)
+					{
+					SpinLock(gSessLock);
+					phsc_deserialize(&gSess, img.Ptr() + KTrustPrintLen, (size_t)(img.Length() - KTrustPrintLen), NowSeconds());
+					SpinUnlock(gSessLock);
+					}
 				}
 			img.Close();
 			}
@@ -411,15 +462,17 @@ static void SessionsSave()
 	const TUint64 now = NowSeconds();
 	size_t need;
 	unsigned char* img;
-	SpinLock(gSessLock);
+	unsigned char print[KTrustPrintLen];
 		{
-		TSharedHeap shared;
+		TEngine engine;						// (the sessions and the authorities they belong to: one look)
+		SpinLock(gSessLock);
+		Mem::Copy(print, gTrustPrint, KTrustPrintLen);
 		need = phsc_serialize(&gSess, now, NULL, 0);
 		img = need ? static_cast<unsigned char*>(malloc(need)) : NULL;
 		if (img)
 			need = phsc_serialize(&gSess, now, img, need);
+		SpinUnlock(gSessLock);
 		}
-	SpinUnlock(gSessLock);
 	RFs fs;
 	TFileName dir;
 	if (!OpenPrivate(fs, dir))
@@ -439,7 +492,9 @@ static void SessionsSave()
 		TInt err = f.Replace(fs, tmp, EFileWrite);
 		if (err == KErrNone)
 			{
-			err = f.Write(TPtrC8(img, (TInt)need));
+			err = f.Write(TPtrC8(print, KTrustPrintLen));
+			if (err == KErrNone)
+				err = f.Write(TPtrC8(img, (TInt)need));
 			if (err == KErrNone)
 				err = f.Flush();
 			f.Close();
@@ -705,6 +760,7 @@ void CTlsConnection::ConstructL()
 		User::Leave(KErrGeneral);
 	TLSLOG("[ssl] %08x seed source ready (tls13 %d, session cache %d), loading trust anchors", this, iSettings.tls13, iSettings.session_cache);
 	X509_STORE* store = AcquireTrustAnchorsL();
+	CleanupStack::PushL(TCleanupItem(&ReleaseTrustAnchors, store));
 	TInt err = KErrNone;
 		{
 		TEngine engine;				// (no Leave inside: a Leave does not run destructors)
@@ -728,7 +784,7 @@ void CTlsConnection::ConstructL()
 			// afterwards (SSL_get_verify_result) -- attended mode then asks the user as the 2010 TLS provider does
 			// (Progress), unattended mode refuses it
 			SSL_CTX_set_verify(iCtx, SSL_VERIFY_NONE, NULL);
-			SSL_CTX_set1_cert_store(iCtx, store);		// (the process-wide trust anchors, +1 reference)
+			SSL_CTX_set1_cert_store(iCtx, store);		// (+1 reference)
 			iSsl = SSL_new(iCtx);
 			iRbio = BIO_new(BIO_s_mem());
 			iWbio = BIO_new(BIO_s_mem());
@@ -748,6 +804,7 @@ void CTlsConnection::ConstructL()
 				}
 			}
 		}
+	CleanupStack::PopAndDestroy();			// store
 	User::LeaveIfError(err);
 	iRecNeed = 5;
 	iWant = 5;
@@ -801,6 +858,8 @@ int CTlsConnection::CacheSession(SSL_SESSION* aSess)
 	// not a session whose certificate the user had to accept: that one is never resumed silently
 	if (!iSettings.session_cache || iHost.Length() == 0 || SSL_get_verify_result(iSsl) != X509_V_OK)
 		return 0;
+	if (SSL_CTX_get_cert_store(iCtx) != gStore)
+		return 0;						// the user changed the authorities since this connection was made
 	const int len = i2d_SSL_SESSION(aSess, NULL);
 	if (len <= 0 || (unsigned)len > PHSC_MAX_BLOB)
 		return 0;

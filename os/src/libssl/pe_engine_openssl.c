@@ -33,6 +33,8 @@ extern "C"
 #endif
 int phorepoc_openssl_seed_init(void);
 
+#include "trust_symbian.h"
+
 #define PE_ERR_SETUP	(-1)	/* a setup step failed without an OpenSSL error queued */
 #define PE_ERR_SERVER	(-2)	/* server mode without a certificate and key */
 
@@ -233,6 +235,46 @@ int pe_trust_add_file(pe_trust *t, const char *path)
 	if (!t || !path)
 		return -1;
 	return load_certs(path, t->certs);
+	}
+
+int pe_trust_add_system(pe_trust *t, const char *path)
+	{
+	unsigned char *changes = NULL;
+	const unsigned char *der;
+	int len = 0, pos = 0, derlen = 0, n = 0, i, serial;
+	STACK_OF(X509) *all;
+	if (!t || !path)
+		return -1;
+	serial = phorepoc_trust_serial();
+	if ((serial & 1) == 0)
+		return load_certs(path, t->certs);
+	if (phorepoc_trust_changes(&changes, &len, &serial) != 0)
+		return -1;
+	all = sk_X509_new_null();
+	if (!all || load_certs(path, all) < 0)
+		n = -1;
+	for (i = 0; n >= 0 && i < sk_X509_num(all); i++)
+		{
+		X509 *x = sk_X509_value(all, i);
+		unsigned char hash[EVP_MAX_MD_SIZE];
+		/* (one whose hash cannot be taken may be switched off: left out) */
+		if (!X509_digest(x, EVP_sha1(), hash, NULL) || phorepoc_trust_is_off(changes, len, hash) || !sk_X509_push(t->certs, x))
+			continue;
+		X509_up_ref(x);
+		n++;
+		}
+	while (n >= 0 && (der = phorepoc_trust_next(changes, len, &pos, &derlen)) != NULL)
+		{
+		X509 *x = d2i_X509(NULL, &der, derlen);
+		if (x && sk_X509_push(t->certs, x))
+			n++;
+		else
+			X509_free(x);
+		}
+	ERR_clear_error();
+	sk_X509_pop_free(all, X509_free);
+	free(changes);
+	return n;
 	}
 
 int pe_trust_add_path(pe_trust *t, const char *dir)
