@@ -31,7 +31,7 @@ jobs:
       - name: The pdk's release scripts
         run: |
           for f in next_version.sh commit_lint.sh; do
-            curl -fsSL -o "/tmp/$f" "https://raw.githubusercontent.com/${{ github.repository_owner }}/pdk/24a56910c9106cfa545d42de221b31005bf59505/tools/ci/$f"
+            curl -fsSL --retry 5 --retry-all-errors -o "/tmp/$f" "https://raw.githubusercontent.com/${{ github.repository_owner }}/pdk/24a56910c9106cfa545d42de221b31005bf59505/tools/ci/$f"
           done
       - name: Conventional Commit subjects
         if: github.event_name == 'push'
