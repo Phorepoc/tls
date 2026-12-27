@@ -38,9 +38,12 @@ _X86 = {"arm64": "arm64", "x64": "x64"}.get(os.environ.get("PHOREPOC_ARCH", ""),
 
 
 def _archives(suffix=""):
-    """The OpenSSL archives a DLL links: the ARM ones of an ARM build, the x86-family (or 64-bit) ones else."""
+    """The OpenSSL archives a DLL links: the ARM ones of an ARM build, the x86-family (or 64-bit) ones else. A 64-bit DLL
+    exports every global name it has: `ldflags` (read by that link only) keeps the archives' names inside and drops the
+    code nothing uses, as the 32-bit links do by themselves (3.4 MB for 4.0)."""
     names = ("libssl" + suffix + ".a", "libcrypto" + suffix + ".a")
-    return dict(arm_archives=["thirdparty/arm/lib/" + n for n in names],
+    return dict(ldflags=["-Wl,--exclude-libs," + ":".join(names), "-Wl,--gc-sections"],
+                arm_archives=["thirdparty/arm/lib/" + n for n in names],
                 x32_archives=[f"thirdparty/{_X86}/lib/" + n for n in names])
 
 
@@ -97,7 +100,7 @@ EXTEND = {} if os.environ.get("SSL_2010") else {
     "ssl": dict(x32_mmp=OPENSSL_MMP,
                 **{"def": SSL_DEF},
                 incs_first=[OPENSSL_INC],
-                x32_archives=_archives()["x32_archives"],
+                x32_archives=_archives()["x32_archives"], ldflags=_archives()["ldflags"],
                 rom_data=[CA_BUNDLE, SSL_INI],
                 # the ROM stub (the pdk's tools/rom_stubs.py -> z:\system\install\ssl_stub.sis) carrying the legacy package's
                 # UID (recipes/sis.sh): SWI then sees "Phorepoc TLS for older phones" as installed on every image of this layer,
