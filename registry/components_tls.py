@@ -74,6 +74,12 @@ COMPONENTS = {
                        defs=[MBEDTLS_CFG, "__SOFTFP=", "MBEDTLS_PLATFORM_MS_TIME_ALT", "PHOREPOC_SSL_TRACE"],
                        rom_data=[CA_BUNDLE],
                        extra=_mbedtls_sources()),
+    # libssl.dll's OpenSSL 3 engine (pe_engine_openssl.c + the seed source) as a static library: the OpenSSL 3 headers
+    # first, every OpenSSL 3 name renamed to ph3_<name> (ph3_rename.h), so it binds to libssl_ph3.a / libcrypto_ph3.a.
+    # It stands before libssl_ph: an ARM build goes through this list in order, and a DLL linked before its library exists
+    # is left with stubs
+    "pe_openssl": dict(mmp=os.path.join(OS_ROOT, "src/libssl/pe_openssl.mmp"), incs_first=[OPENSSL_INC],
+                       arm_incs_first=True, flags=["-include", PH3_RENAME], defs=["__SOFTFP="]),
     # Open C's libssl.dll (OpenSSL 0.9.8g ABI: QtNetwork, javassl, Internet Radio) with TLS 1.2/1.3: the 0.9.8 front end
     # (ossl_ssl.c) over the engine library pe_openssl.lib and the RENAMED archives (its own exports and its libcrypto.dll
     # imports are OpenSSL's names too). Its CA bundle is the one SSL.DLL puts in the ROM.
@@ -82,10 +88,6 @@ COMPONENTS = {
                       **{"def": LIBSSL_DEF},
                       defs=["__SOFTFP=", "PHOREPOC_LIBSSL_TRACE"],
                       **_archives("_ph3")),
-    # libssl.dll's OpenSSL 3 engine (pe_engine_openssl.c + the seed source) as a static library: the OpenSSL 3 headers
-    # first, every OpenSSL 3 name renamed to ph3_<name> (ph3_rename.h), so it binds to libssl_ph3.a / libcrypto_ph3.a
-    "pe_openssl": dict(mmp=os.path.join(OS_ROOT, "src/libssl/pe_openssl.mmp"), incs_first=[OPENSSL_INC],
-                       arm_incs_first=True, flags=["-include", PH3_RENAME], defs=["__SOFTFP="]),
     # the OpenSSL 0.9.8 API smoke test over libssl_ph (TCP + TLS to example.com:443, "[ssltest]" lines)
     "ssltest": dict(mmp=os.path.join(OS_ROOT, "src/tests/ssltest/ssltest.mmp"), defs=["__SOFTFP="]),
     # which SSL.DLL a stock phone's loader picks (writes C:\data\sslprobe.txt)
