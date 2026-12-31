@@ -63,6 +63,8 @@
 
 extern "C" int phorepoc_openssl_seed_init(void);		// seed_symbian.c
 #include "trust_symbian.h"
+#include "remotekey.h"
+#include "tls_clientcert.h"
 
 
 _LIT(KCaBundleName, "ca-bundle.crt");
@@ -550,7 +552,7 @@ private:
 	MSecurityDialog* iDialog;
 	};
 
-class CTlsConnection : public CBase, public MSecureSocket
+class CTlsConnection : public CBase, public MSecureSocket, public MTlsClientCertOwner
 	{
 public:
 	IMPORT_C static MSecureSocket* NewL(RSocket& aSocket, const TDesC& aProtocol);
@@ -594,7 +596,14 @@ public:
 	void IoCancel(TBool aSend);
 	void DialogDone(TInt aResult);
 
+	// MTlsClientCertOwner
+	TBool ClientCertFits(const TDesC8& aDer);
+	void ClientCertDone(TInt aResult);
+
 private:
+	static int ClientCertCb(SSL* aSsl, void* aSelf);
+	static int ClientSignCb(void* aSelf, int aKind, const unsigned char* aIn, size_t aInLen, unsigned char* aSig, size_t aSigLen);
+	void StartClientCertL();
 	CTlsConnection(RSocket* aSocket, MGenericSecureSocket* aGeneric);
 	void ConstructL();
 	static int NewSessionCb(SSL* aSsl, SSL_SESSION* aSess);
@@ -649,6 +658,15 @@ private:
 	unsigned long iLastErr;			// the OpenSSL error of the last failed call (taken inside its scope)
 	TInt iVerifyRes;				// SSL_get_verify_result at that time
 	CTlsDialogAo* iDialogAo;
+
+	// the server asked for a personal certificate
+	enum TClientCertState { EClientNotAsked, EClientAsking, EClientDecided };
+	TClientCertState iClientState;
+	TBool iClientPending;			// the choice is on its way: the handshake waits
+	TBool iClientUsed;				// a personal certificate went out: this connection's sessions are not kept
+	CTlsClientCert* iClientCert;
+	X509* iClientX509;
+	EVP_PKEY* iClientKey;
 
 	// client ops (one of each at a time)
 	TRequestStatus* iHandshake;
@@ -801,6 +819,7 @@ void CTlsConnection::ConstructL()
 				SSL_set_bio(iSsl, iRbio, iWbio);
 				SSL_set_connect_state(iSsl);
 				SSL_set_app_data(iSsl, this);		// (the new-session callback finds its connection)
+				SSL_set_cert_cb(iSsl, &CTlsConnection::ClientCertCb, this);
 				}
 			}
 		}
@@ -815,6 +834,7 @@ CTlsConnection::~CTlsConnection()
 	{
 	TLSLOG("[ssl] %08x destroyed", this);
 	delete iDialogAo;
+	delete iClientCert;
 	delete iSender;
 	delete iReceiver;
 	delete iServerCert;
@@ -823,6 +843,8 @@ CTlsConnection::~CTlsConnection()
 		TEngine engine;
 		SSL_free(iSsl);					// (frees the BIOs it holds)
 		SSL_CTX_free(iCtx);
+		EVP_PKEY_free(iClientKey);
+		X509_free(iClientX509);
 		ERR_clear_error();
 		}
 	iOut.Close();
@@ -856,7 +878,8 @@ int CTlsConnection::NewSessionCb(SSL* aSsl, SSL_SESSION* aSess)
 int CTlsConnection::CacheSession(SSL_SESSION* aSess)
 	{
 	// not a session whose certificate the user had to accept: that one is never resumed silently
-	if (!iSettings.session_cache || iHost.Length() == 0 || SSL_get_verify_result(iSsl) != X509_V_OK)
+	// ... nor one that carries the user's personal certificate: the next connection asks again
+	if (!iSettings.session_cache || iHost.Length() == 0 || SSL_get_verify_result(iSsl) != X509_V_OK || iClientUsed)
 		return 0;
 	if (SSL_CTX_get_cert_store(iCtx) != gStore)
 		return 0;						// the user changed the authorities since this connection was made
@@ -1204,6 +1227,93 @@ void CTlsConnection::DialogDone(TInt aResult)
 	Progress();
 	}
 
+// ---- a personal certificate for the server ----------------------------------------------------------------------
+// OpenSSL calls this (inside SSL_do_handshake) when the server has asked for a certificate: 1 = go on with what is set, or without one; -1 = wait
+// (SSL_ERROR_WANT_X509_LOOKUP). The server's own certificate has been checked by then, but a wrong one stops the connection only after the handshake: who
+// the user is goes to nobody whose name and chain are not right.
+int CTlsConnection::ClientCertCb(SSL* aSsl, void* aSelf)
+	{
+	CTlsConnection& self = *static_cast<CTlsConnection*>(aSelf);
+	if (self.iClientState == EClientNotAsked)
+		{
+		if (self.iDialogMode == EDialogModeUnattended || self.iHost.Length() == 0 || SSL_get_verify_result(aSsl) != X509_V_OK)
+			return 1;
+		self.iClientState = EClientAsking;
+		}
+	if (self.iClientState == EClientAsking)
+		return -1;
+	if (self.iClientKey && SSL_use_cert_and_key(aSsl, self.iClientX509, self.iClientKey, NULL, 1) == 1)
+		self.iClientUsed = ETrue;
+	ERR_clear_error();
+	return 1;
+	}
+
+void CTlsConnection::StartClientCertL()
+	{
+	RBuf8 der;
+	User::LeaveIfError(PeerDer(der));
+	CleanupClosePushL(der);
+	delete iClientCert;
+	iClientCert = NULL;
+	iClientCert = CTlsClientCert::NewL(*this);
+	iClientCert->Start(der);
+	CleanupStack::PopAndDestroy(&der);
+	}
+
+// The issuers the server named (none = any): this certificate's, or one of its chain's. Not an expired one, nor one for another purpose
+TBool CTlsConnection::ClientCertFits(const TDesC8& aDer)
+	{
+	TEngine engine;
+	const unsigned char* p = aDer.Ptr();
+	X509* const x = d2i_X509(NULL, &p, aDer.Length());
+	TBool fits = x && X509_cmp_current_time(X509_get0_notAfter(x)) > 0 && X509_check_purpose(x, X509_PURPOSE_SSL_CLIENT, 0) == 1;
+	const STACK_OF(X509_NAME)* const names = SSL_get0_peer_CA_list(iSsl);
+	if (fits && names && sk_X509_NAME_num(names) > 0)
+		{
+		fits = EFalse;
+		STACK_OF(X509)* const chain = X509_build_chain(x, NULL, SSL_CTX_get_cert_store(iCtx), 1, NULL, NULL);
+		const int n = chain ? sk_X509_num(chain) : 1;
+		for (int i = 0; i < n && !fits; ++i)
+			{
+			const X509_NAME* const issuer = X509_get_issuer_name(chain ? sk_X509_value(chain, i) : x);
+			for (int k = 0; k < sk_X509_NAME_num(names) && !fits; ++k)
+				fits = X509_NAME_cmp(issuer, sk_X509_NAME_value(names, k)) == 0;
+			}
+		OSSL_STACK_OF_X509_free(chain);
+		}
+	X509_free(x);
+	ERR_clear_error();
+	return fits;
+	}
+
+void CTlsConnection::ClientCertDone(TInt aResult)
+	{
+	TLSLOG("[ssl] %08x personal certificate: %d", this, aResult);
+	if (aResult == KErrNone)
+		{
+		TEngine engine;
+		const unsigned char* p = iClientCert->Cert().Ptr();
+		iClientX509 = d2i_X509(NULL, &p, iClientCert->Cert().Length());
+		if (iClientX509)
+			iClientKey = ph_remotekey_new(X509_get0_pubkey(iClientX509), &CTlsConnection::ClientSignCb, this);
+		ERR_clear_error();
+		}
+	iClientState = EClientDecided;
+	iClientPending = EFalse;
+	Progress();
+	}
+
+// inside SSL_do_handshake, which cannot wait for a request: a thread of its own does. The key store asked for its code when the user chose
+int CTlsConnection::ClientSignCb(void* aSelf, int /*aKind*/, const unsigned char* aIn, size_t aInLen, unsigned char* aSig, size_t aSigLen)
+	{
+	const CTlsConnection& self = *static_cast<CTlsConnection*>(aSelf);
+	TPtr8 sig(aSig, 0, (TInt)aSigLen);
+	const TInt err = self.iClientCert->Sign(TPtrC8(aIn, (TInt)aInLen), sig);
+	if (err != KErrNone)
+		RDebug::Printf("PH: [ssl] %08x the key store did not sign: %d", aSelf, err);
+	return err == KErrNone && sig.Length() == (TInt)aSigLen;
+	}
+
 // Hand queued ciphertext to the transport (one send outstanding).
 void CTlsConnection::Flush()
 	{
@@ -1280,7 +1390,7 @@ void CTlsConnection::Progress()
 		}
 	TBool needRecv = EFalse;
 
-	if (iHandshake && !iConnected && !iVerifyPending)
+	if (iHandshake && !iConnected && !iVerifyPending && !iClientPending)
 		{
 		int rc, se;
 		TUint32 flags = 0;
@@ -1296,6 +1406,15 @@ void CTlsConnection::Progress()
 			{
 			iSessionDirty = EFalse;
 			SessionsSave();
+			}
+		if (se == SSL_ERROR_WANT_X509_LOOKUP)
+			{
+			iClientPending = ETrue;
+			TRAPD(err, StartClientCertL());
+			Flush();
+			if (err != KErrNone)
+				ClientCertDone(err);			// goes on without one
+			return;
 			}
 		if (se == SSL_ERROR_NONE && flags && !PeerCertAccepted(EFalse))
 			{
@@ -1547,6 +1666,11 @@ void CTlsConnection::CancelHandshake()
 		iReceiver->Cancel();
 		if (iDialogAo)
 			iDialogAo->Cancel();
+		if (iClientCert)
+			iClientCert->Cancel();
+		if (iClientPending)
+			iClientState = EClientNotAsked;
+		iClientPending = EFalse;
 		iVerifyPending = EFalse;
 		Complete(iHandshake, KErrCancel);
 		}

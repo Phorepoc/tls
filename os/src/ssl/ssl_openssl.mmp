@@ -32,15 +32,21 @@ SOURCE			tlsconnection_openssl.cpp
 // the images' own X.509 parser reads today's certificates
 SOURCE			tls_sesscache.cpp
 SOURCE			tls_conf.cpp
+// a personal certificate for a server that asks for one: the choice, and the signature by the key store server
+SOURCE			tls_clientcert.cpp
 // OpenSSL's seed source (euser Math::Random)
 SOURCEPATH		../openssl
 SOURCE			seed_symbian.cpp
 // the user's changes to the certificate authorities (the platform's certificate store)
 SOURCE			trust_symbian.cpp
+// OpenSSL's view of a key that stays in the key store
+SOURCE			remotekey.c
 
 LIBRARY			euser.lib efsrv.lib esock.lib x509.lib libc.lib
 // the certificate query (MSecurityDialog, as the 2010 TLS provider)
 LIBRARY			ctframework.lib
+// the certificate and key stores
+LIBRARY			certstore.lib cryptography.lib
 
 UNPAGED
 SMPSAFE
