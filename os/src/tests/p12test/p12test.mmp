@@ -1,0 +1,22 @@
+// Copyright The Phorepoc Authors
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
+
+// p12test.mmp -- the test of crpkcs12.dll (p12test.cpp; its files: gen.sh)
+#include <platform_paths.hrh>
+
+TARGET			p12test.exe
+TARGETTYPE		exe
+UID				0x1000007a 0xE7016F0A
+CAPABILITY		ALL -Tcb
+VENDORID		0x70000001
+EPOCSTACKSIZE	0x14000
+EPOCHEAPSIZE	0x10000 0x1000000
+
+MW_LAYER_SYSTEMINCLUDE_SYMBIAN
+OS_LAYER_LIBC_SYSTEMINCLUDE
+
+SOURCEPATH		.
+SOURCE			p12test.cpp
+
+STATICLIBRARY	libcrt0.lib
+LIBRARY			libc.lib euser.lib efsrv.lib x509.lib

@@ -1,0 +1,25 @@
+// Copyright The Phorepoc Authors
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-Phorepoc-Build-Output-Exception-1.0
+
+// crpkcs12_openssl.mmp -- crpkcs12.dll (certificate bundles, .p12 / .pfx) over OpenSSL: the name, UIDs and the one export
+// of the release's library. libcrypto.a is linked through the registry's `x32_archives` / `arm_archives`.
+#include <platform_paths.hrh>
+
+TARGET			crpkcs12.dll
+TARGETTYPE		dll
+UID				0x1000008d 0x10207456
+CAPABILITY		ALL -Tcb
+VENDORID		0x70000001
+// OpenSSL keeps writable statics
+EPOCALLOWDLLDATA
+
+// the OpenSSL 3 include directory comes from the registry entry: it has to precede stdapis/openssl (the 0.9.8 API)
+MW_LAYER_SYSTEMINCLUDE_SYMBIAN
+OS_LAYER_LIBC_SYSTEMINCLUDE
+
+SOURCEPATH		.
+SOURCE			crpkcs12_openssl.cpp
+
+LIBRARY			euser.lib x509.lib charconv.lib libc.lib
+
+SMPSAFE

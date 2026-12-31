@@ -88,8 +88,18 @@ COMPONENTS = {
                       **{"def": LIBSSL_DEF},
                       defs=["__SOFTFP=", "PHOREPOC_LIBSSL_TRACE"],
                       **_archives("_ph3")),
+    # crpkcs12.dll: certificate bundles (.p12 / .pfx) for the certificate installer and for the recogniser of the file type.
+    # The release's own parser (core's crpkcs12_2010) knows only the ciphers of its time; it is asked for those OpenSSL lacks
+    "crpkcs12": dict(mmp=os.path.join(OS_ROOT, "src/crpkcs12/crpkcs12_openssl.mmp"),
+                     cdriver=True, allow_wsd=True,
+                     **{"def": "../symbian-rcl3/oss.FCL.sf.mw.securitysrv/pkiutilities/PKCS12/CrPkcs12/eabi/crpkcs12U.DEF"},
+                     incs_first=[OPENSSL_INC], arm_incs_first=True,
+                     defs=["__SOFTFP="],
+                     **_archives()),
     # the OpenSSL 0.9.8 API smoke test over libssl_ph (TCP + TLS to example.com:443, "[ssltest]" lines)
     "ssltest": dict(mmp=os.path.join(OS_ROOT, "src/tests/ssltest/ssltest.mmp"), defs=["__SOFTFP="]),
+    # crpkcs12.dll over bundles of every kind (os/src/tests/p12test/gen.sh makes them)
+    "p12test": dict(mmp=os.path.join(OS_ROOT, "src/tests/p12test/p12test.mmp"), test=True),
     # which SSL.DLL a stock phone's loader picks (writes C:\data\sslprobe.txt)
     "sslprobe": dict(mmp=os.path.join(OS_ROOT, "src/tests/sslprobe/sslprobe.mmp"), device=True),
     # does SSL.DLL resume TLS sessions? three https connections, "[sslresume] PASS" (C:\data\sslresume.txt)
